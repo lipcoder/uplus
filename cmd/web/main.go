@@ -9,7 +9,7 @@ import (
 
 	"github.com/lipcoder/uplus/internal/config"
 	"github.com/lipcoder/uplus/internal/database"
-	"github.com/lipcoder/uplus/internal/web"
+	"github.com/lipcoder/uplus/web"
 )
 
 const defaultdatabasePath = "accounts.db"
