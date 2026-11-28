@@ -7,32 +7,45 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"net/url"
 
 	"github.com/lipcoder/uplus/internal/app"
 )
 
 type AuthService struct {
-	client *http.Client
+	client   *http.Client
+	basicUrl string
 }
 
-func NewAuthService(client *http.Client) *AuthService {
-	return &AuthService{client: client}
+func NewAuthService(client *http.Client, basicUrl string) *AuthService {
+	return &AuthService{client: client, basicUrl: basicUrl}
+}
+
+func (s *AuthService) AuthWithCaptcha(
+	ctx context.Context,
+	phone string,
+	captcha <-chan string,
+){
+	
 }
 
 // AuthWithPassword 使用手机号和密码进行认证，返回 token
-func (s *AuthService) AuthWithPassword(ctx context.Context, phone string, password string) (string, error) {
-	publicKey, err := s.GetPublicKey(ctx)
+func (s *AuthService) AuthWithPassword(
+	ctx context.Context,
+	phone string,
+	password string,
+) (string, error) {
+	publicKey, err := s.GetPublicKey(ctx, s.basicUrl)
 	if err != nil {
 		return "", fmt.Errorf("获取公钥失败: %w", err)
 	}
 
-	encryptedPassword, err := EncryptByPhone(publicKey, phone, password)
+	cryptogram, err := EncryptByPhone(publicKey, phone, password)
 	if err != nil {
 		return "", fmt.Errorf("加密密码失败: %w", err)
 	}
 
-	token, err := s.GetToken(ctx, publicKey, encryptedPassword)
+	token, err := s.GetToken(ctx, s.basicUrl, publicKey, cryptogram)
 	if err != nil {
 		return "", fmt.Errorf("获取 token 失败: %w", err)
 	}
@@ -41,16 +54,7 @@ func (s *AuthService) AuthWithPassword(ctx context.Context, phone string, passwo
 }
 
 // GetPublicKey 获取公钥
-func (s *AuthService) GetPublicKey(ctx context.Context) (string, error) {
-	PublicKey, err := s.getPublicKey(ctx)
-	if err != nil {
-		return "", fmt.Errorf("获取公钥失败: %w", err)
-	}
-
-	return PublicKey, nil
-}
-
-func (s *AuthService) getPublicKey(ctx context.Context) (string, error) {
+func (s *AuthService) GetPublicKey(ctx context.Context, basicUrl string) (string, error) {
 	// 创建一个内存缓冲区，用于保存编码后的 JSON 请求体
 	var body bytes.Buffer
 
@@ -69,10 +73,15 @@ func (s *AuthService) getPublicKey(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}
 
+	reqUrl, err := url.JoinPath(basicUrl, "api", "login", "checkup")
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+	}
+
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		os.Getenv("UPLUS_AUTH_CHECKUP_URL"),
+		reqUrl,
 		&body,
 	)
 
@@ -120,16 +129,7 @@ func (s *AuthService) getPublicKey(ctx context.Context) (string, error) {
 }
 
 // GetToken 使用公钥和加密后的账号密码来获取token
-func (s *AuthService) GetToken(ctx context.Context, publicKey string, cryptogram string) (string, error) {
-	token, err := s.getToken(ctx, publicKey, cryptogram)
-	if err != nil {
-		return "", fmt.Errorf("获取 token 失败: %w", err)
-	}
-
-	return token, nil
-}
-
-func (s *AuthService) getToken(ctx context.Context, publicKey string, cryptogram string) (string, error) {
+func (s *AuthService) GetToken(ctx context.Context, basicUrl string, publicKey string, cryptogram string) (string, error) {
 	var body bytes.Buffer
 
 	payload := struct {
@@ -146,10 +146,15 @@ func (s *AuthService) getToken(ctx context.Context, publicKey string, cryptogram
 		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}
 
+	reqUrl, err := url.JoinPath(basicUrl, "api", "login", "submit")
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+	}
+
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		os.Getenv("UPLUS_AUTH_SUBMIT_URL"),
+		reqUrl,
 		&body,
 	)
 

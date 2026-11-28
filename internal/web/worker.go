@@ -63,7 +63,7 @@ type manager struct {
 func newManager(ctx context.Context, store *database.Store, logger *slog.Logger) *manager {
 	m := &manager{ctx: ctx, store: store, logger: logger,
 		course: course.NewCourse(&http.Client{Timeout: 5 * time.Second}),
-		auth:   auth.NewAuthService(&http.Client{Timeout: 10 * time.Second}),
+		auth:   auth.NewAuthService(&http.Client{Timeout: 10 * time.Second}, "https://uc.eduplus.net"),
 		sign:   signin.NewSignInService(&http.Client{Timeout: 10 * time.Second}),
 		jobs:   make(map[string]job), statuses: make(map[string]accountStatus), completed: make(map[string]string), detected: make(map[signInKey]time.Time)}
 	return m
