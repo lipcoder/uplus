@@ -6,6 +6,9 @@ ujia-signer-by-crystal/
 /failed-responses/
 build/
 
+# go
+.gocache/
+
 # goland
 .idea/
 
