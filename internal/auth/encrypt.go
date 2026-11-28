@@ -13,8 +13,8 @@ import (
 	"strings"
 )
 
-// EncryptByPhone 使用 RSA 公钥加密手机号和密码，返回 Base64 编码的密文。
-func EncryptByPhone(publicKey string, phone string, password string) (string, error) {
+// EncryptByPhone 使用 RSA 公钥加密手机号和密码，返回 Base64 编码的密文
+func EncryptByPhone(publicKey, phone, password string) (string, error) {
 	passwordPayload := struct {
 		Identifier string `json:"identifier"`
 		Password   string `json:"password"`
@@ -22,34 +22,47 @@ func EncryptByPhone(publicKey string, phone string, password string) (string, er
 		Identifier: strings.TrimSpace(phone),
 		Password:   password,
 	}
+    return encryptJSON(publicKey, passwordPayload)
+}
 
-	raw, err := marshalJSONNoHTMLEscape(passwordPayload)
-	if err != nil {
-		return "", err
+// EncryptByMobile 加密手机号+国家码，返回 Base64 密文
+func EncryptByMobile(publicKey, mobile, callingCode string) (string, error) {
+	captchaPayload := struct {
+		Mobile      string `json:"mobile"`
+		CallingCode string `json:"callingCode"`
+	}{
+		Mobile:      strings.TrimSpace(mobile),
+		CallingCode: strings.TrimSpace(callingCode),
 	}
+	return encryptJSON(publicKey, captchaPayload)
+}
 
-	pub, err := parsePublicKey(publicKey)
-	if err != nil {
-		return "", err
-	}
+// encryptJSON 公共流程：序列化 → 长度校验 → RSA PKCS#1 v1.5 → Base64
+func encryptJSON(publicKey string, v any) (string, error) {
+    raw, err := marshalJSONNoHTMLEscape(v)
+    if err != nil {
+        return "", err
+    }
 
-	rawBytes := []byte(raw)
+    pub, err := parsePublicKey(publicKey)
+    if err != nil {
+        return "", err
+    }
 
-	maxLen := pub.Size() - 11
-	if len(rawBytes) > maxLen {
-		return "", fmt.Errorf(
-			"明文长度 %d 字节超过 RSA PKCS#1 v1.5 上限 %d 字节",
-			len(rawBytes),
-			maxLen,
-		)
-	}
+    maxLen := pub.Size() - 11
+    if len(raw) > maxLen {
+        return "", fmt.Errorf(
+            "明文长度 %d 字节超过 RSA PKCS#1 v1.5 上限 %d 字节",
+            len(raw), maxLen,
+        )
+    }
 
-	ciphertext, err := rsa.EncryptPKCS1v15(rand.Reader, pub, rawBytes)
-	if err != nil {
-		return "", fmt.Errorf("RSA 加密失败: %w", err)
-	}
+    ciphertext, err := rsa.EncryptPKCS1v15(rand.Reader, pub, []byte(raw))
+    if err != nil {
+        return "", fmt.Errorf("RSA 加密失败: %w", err)
+    }
 
-	return base64.StdEncoding.EncodeToString(ciphertext), nil
+    return base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
 func marshalJSONNoHTMLEscape(v any) (string, error) {
