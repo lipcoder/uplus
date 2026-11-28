@@ -73,8 +73,6 @@ func (s *AuthService) PostCaptcha(
 	req.Header.Set("accept", "application/json, text/plain, */*")
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("user-agent", "okhttp/4.12.0")
-	req.Header.Set("content-length", "471")
-	req.Header.Set("accept-encoding", "gzip")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -146,8 +144,6 @@ func (s *AuthService) AuthWithCaptcha(
 	req.Header.Set("accept", "application/json, text/plain, */*")
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("user-agent", "okhttp/4.12.0")
-	req.Header.Set("content-length", "90")
-	req.Header.Set("accept-encoding", "gzip")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -303,8 +299,6 @@ func (s *AuthService) GetPublicKeyByCaptcha(ctx context.Context, basicUrl string
 
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
-	req.Header.Set("Content-Length", "0")
-	req.Header.Set("Accept-Encoding", "gzip")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
