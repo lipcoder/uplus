@@ -123,7 +123,7 @@ func (s *AuthService) getPublicKeyByPassword(
 	}
 
 	if !pemResponse.Success || pemResponse.Data.EncryptionKey == "" {
-		return "", nil
+		return "", errors.New("获取公钥失败")
 	}
 
 	return pemResponse.Data.EncryptionKey, nil
