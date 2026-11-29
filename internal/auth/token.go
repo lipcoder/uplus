@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -51,12 +52,12 @@ func (s *AuthService) PostCaptcha(
 	}
 
 	if err := json.NewEncoder(&body).Encode(payload); err != nil {
-		return fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		s.PrintErrorOfBuildRequest(err)
 	}
 
 	reqUrl, err := url.JoinPath(s.basicUrl, "spi", "login", "checkup")
 	if err != nil {
-		return fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		s.PrintErrorOfBuildRequest(err)
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -67,7 +68,7 @@ func (s *AuthService) PostCaptcha(
 	)
 
 	if err != nil {
-		return fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		s.PrintErrorOfBuildRequest(err)
 	}
 
 	req.Header.Set("accept", "application/json, text/plain, */*")
@@ -122,12 +123,12 @@ func (s *AuthService) AuthWithCaptcha(
 	}
 
 	if err := json.NewEncoder(&body).Encode(payload); err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	reqUrl, err := url.JoinPath(s.basicUrl, "spi", "login", "submit")
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -138,7 +139,7 @@ func (s *AuthService) AuthWithCaptcha(
 	)
 
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req.Header.Set("accept", "application/json, text/plain, */*")
@@ -161,7 +162,7 @@ func (s *AuthService) AuthWithCaptcha(
 		Code int `json:"code"`
 
 		Data struct {
-			AccessToken            string `json:"accessToken"`
+			AccessToken string `json:"accessToken"`
 		} `json:"data"`
 
 		Success bool   `json:"success"`
@@ -222,12 +223,12 @@ func (s *AuthService) GetPublicKeyByPassword(ctx context.Context, basicUrl strin
 	// json.NewEncoder(&body)创建了一个新的 JSON 编码器，将请求数据编码为 JSON 格式，并将其写入内存缓冲区 body 中
 	// Encode 方法将请求数据requestData编码为 JSON 格式，并将其写入内存缓冲区 body 中
 	if err := json.NewEncoder(&body).Encode(payload); err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	reqUrl, err := url.JoinPath(basicUrl, "spi", "login", "checkup")
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -238,7 +239,7 @@ func (s *AuthService) GetPublicKeyByPassword(ctx context.Context, basicUrl strin
 	)
 
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -247,14 +248,14 @@ func (s *AuthService) GetPublicKeyByPassword(ctx context.Context, basicUrl strin
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 	defer resp.Body.Close()
 
 	// 读取响应体
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	var pemResponse struct {
@@ -284,7 +285,7 @@ func (s *AuthService) GetPublicKeyByPassword(ctx context.Context, basicUrl strin
 func (s *AuthService) GetPublicKeyByCaptcha(ctx context.Context, basicUrl string) (string, error) {
 	reqUrl, err := url.JoinPath(basicUrl, "spi", "login", "dwcookie")
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -294,7 +295,7 @@ func (s *AuthService) GetPublicKeyByCaptcha(ctx context.Context, basicUrl string
 		nil,
 	)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req.Header.Set("Accept", "application/json, text/plain, */*")
@@ -302,14 +303,14 @@ func (s *AuthService) GetPublicKeyByCaptcha(ctx context.Context, basicUrl string
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 	defer resp.Body.Close()
 
 	// 读取响应体
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	var pemResponse struct {
@@ -350,12 +351,12 @@ func (s *AuthService) GetToken(ctx context.Context, basicUrl string, publicKey s
 	}
 
 	if err := json.NewEncoder(&body).Encode(payload); err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	reqUrl, err := url.JoinPath(basicUrl, "spi", "login", "submit")
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -366,7 +367,7 @@ func (s *AuthService) GetToken(ctx context.Context, basicUrl string, publicKey s
 	)
 
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	req.Header.Set("accept", "application/json, text/plain, */*")
@@ -375,14 +376,14 @@ func (s *AuthService) GetToken(ctx context.Context, basicUrl string, publicKey s
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 	defer resp.Body.Close()
 
 	// 读取响应体
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+		return "", s.PrintErrorOfBuildRequest(err)
 	}
 
 	// 完整版响应
@@ -410,4 +411,8 @@ func (s *AuthService) GetToken(ctx context.Context, basicUrl string, publicKey s
 	}
 
 	return tokenResponse.Data.AccessToken, nil
+}
+
+func (s *AuthService) PrintErrorOfBuildRequest(err error) error {
+	return fmt.Errorf("%w: %w", errors.New("构建请求失败"), err)
 }
