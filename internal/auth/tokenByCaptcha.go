@@ -93,12 +93,12 @@ func (s *AuthService) PostCaptcha(
 	return nil
 }
 
-// AuthWithCaptcha 使用手机号和验证码进行认证，返回 token
+// AuthWithCaptcha 使用手机号和验证码进行认证，返回 token 和 refreshToken
 func (s *AuthService) AuthWithCaptcha(
 	ctx context.Context,
 	phone string,
 	captcha string,
-) (string, error) {
+) (string, string, error) {
 	var body bytes.Buffer
 
 	payload := struct {
@@ -114,12 +114,12 @@ func (s *AuthService) AuthWithCaptcha(
 	}
 
 	if err := json.NewEncoder(&body).Encode(payload); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	reqUrl, err := url.JoinPath(s.basicUrl, "spi", "login", "submit")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -129,7 +129,7 @@ func (s *AuthService) AuthWithCaptcha(
 		&body,
 	)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	req.Header.Set("accept", "application/json, text/plain, */*")
@@ -138,21 +138,22 @@ func (s *AuthService) AuthWithCaptcha(
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer resp.Body.Close()
 
 	// 读取响应体
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	var tokenResponse struct {
 		Code int `json:"code"`
 
 		Data struct {
-			AccessToken string `json:"accessToken"`
+			AccessToken  string `json:"accessToken"`
+			RefreshToken string `json:"refreshToken"`
 		} `json:"data"`
 
 		Success bool   `json:"success"`
@@ -162,14 +163,14 @@ func (s *AuthService) AuthWithCaptcha(
 	}
 
 	if err := json.Unmarshal(respBody, &tokenResponse); err != nil {
-		return "", err
+		return "", "", err
 	}
 
-	if !tokenResponse.Success || tokenResponse.Data.AccessToken == "" {
-		return "", ErrCaptchaNotMatch
+	if !tokenResponse.Success || tokenResponse.Data.AccessToken == "" || tokenResponse.Data.RefreshToken == "" {
+		return "", "", ErrCaptchaNotMatch
 	}
 
-	return tokenResponse.Data.AccessToken, nil
+	return tokenResponse.Data.AccessToken, tokenResponse.Data.RefreshToken, nil
 }
 
 // GetPublicKeyByCaptcha 获取公钥
