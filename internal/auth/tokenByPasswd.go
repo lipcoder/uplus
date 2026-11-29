@@ -30,24 +30,24 @@ func (s *AuthService) AuthWithPassword(
 	ctx context.Context,
 	phone string,
 	password string,
-) (string, error) {
+) (string,string, error) {
 	publicKey, err := s.getPublicKeyByPassword(ctx, s.basicUrl)
 	if err != nil || publicKey == "" {
-		return "", fmt.Errorf("获取公钥失败: %w", err)
+		return "", "", fmt.Errorf("获取公钥失败: %w", err)
 	}
 
 	cryptogram, err := EncryptByPhone(publicKey, phone, password)
 	if err != nil {
-		return "", fmt.Errorf("加密密码失败: %w", err)
+		return "", "", fmt.Errorf("加密密码失败: %w", err)
 	}
 
 	////
-	token, _, err := s.getToken(ctx, s.basicUrl, publicKey, cryptogram)
+	token, refreshToken, err := s.getToken(ctx, s.basicUrl, publicKey, cryptogram)
 	if err != nil {
-		return "", fmt.Errorf("获取 token 失败: %w", err)
+		return "", "", fmt.Errorf("获取 token 失败: %w", err)
 	}
 
-	return token, nil
+	return token, refreshToken, nil
 }
 
 // getPublicKeyByPassword 获取公钥
