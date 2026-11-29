@@ -6,17 +6,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"net/url"
 
 	"github.com/lipcoder/uplus/internal/app"
 )
 
 type Course struct {
-	client *http.Client
+	client   *http.Client
+	basicUrl string
 }
 
-func NewCourse(client *http.Client) *Course {
-	return &Course{client: client}
+func NewCourse(client *http.Client, basicUrl string) *Course {
+	return &Course{client: client, basicUrl: basicUrl}
 }
 
 // GetCourseSignInID 获取课程签到 ID，如果没有开启课程签到，则返回 app.CourseSignInNill 错误
@@ -39,7 +40,13 @@ func (c *Course) GetCourseInfo(ctx context.Context, token string) ([]byte, error
 	if token == "" {
 		return nil, fmt.Errorf("%w: %w", app.ErrTokenNill, app.ErrBuildRequest)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, os.Getenv("UPLUS_COURSE_LIST_URL"), nil)
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api","course","courses","v1","study?types=Theory,Train")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqUrl, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}

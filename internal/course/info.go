@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 
 	"github.com/lipcoder/uplus/internal/app"
 )
@@ -37,9 +36,9 @@ func (s *Course) GetSignInInfo(ctx context.Context, Token string, CourseSignInID
 		return nil, app.CourseSignInNill
 	}
 
-	requestURL := os.Getenv("UPLUS_COURSE_INFO_URL") + url.PathEscape(CourseSignInID) + "/student"
+	reqUrl, err := url.JoinPath(s.basicUrl, url.PathEscape(CourseSignInID), url.PathEscape("student"))
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqUrl, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}

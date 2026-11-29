@@ -7,17 +7,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 
 	"github.com/lipcoder/uplus/internal/app"
 )
 
 type SignIn struct {
-	client *http.Client
+	client   *http.Client
+	basicUrl string
 }
 
-func NewSignInService(client *http.Client) *SignIn {
-	return &SignIn{client: client}
+func NewSignInService(client *http.Client, basicUrl string) *SignIn {
+	return &SignIn{client: client, basicUrl: basicUrl}
 }
 
 func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string, CodeDistance string) (bool, error) {
@@ -29,14 +29,18 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 		return false, app.CourseSignInNill
 	}
 
-	var RequestURL string
+	var reqUrl string
+	var err error
 	if CodeDistance == "200" {
-		RequestURL = os.Getenv("UPLUS_SIGN_IN_URL") + url.PathEscape(CourseSignInID)
+		reqUrl, err = url.JoinPath(s.basicUrl, "api", "course", "clock_in", "study?signInId="+url.PathEscape(CourseSignInID))
 	} else {
-		RequestURL = os.Getenv("UPLUS_SIGN_IN_URL") + url.PathEscape(CourseSignInID) + "&codeDistance=" + CodeDistance
+		reqUrl, err = url.JoinPath(s.basicUrl, "api", "course", "clock_in", "study?signInId="+url.PathEscape(CourseSignInID)+"&codeDistance="+url.PathEscape(CodeDistance))
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, RequestURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqUrl, nil)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}
