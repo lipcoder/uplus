@@ -41,7 +41,8 @@ func (s *AuthService) AuthWithPassword(
 		return "", fmt.Errorf("加密密码失败: %w", err)
 	}
 
-	token, err := s.getToken(ctx, s.basicUrl, publicKey, cryptogram)
+	////
+	token, _, err := s.getToken(ctx, s.basicUrl, publicKey, cryptogram)
 	if err != nil {
 		return "", fmt.Errorf("获取 token 失败: %w", err)
 	}
@@ -134,7 +135,7 @@ func (s *AuthService) getToken(ctx context.Context,
 	basicUrl string,
 	publicKey string,
 	cryptogram string,
-) (string, error) {
+) (string, string, error) {
 	var body bytes.Buffer
 
 	payload := struct {
@@ -148,12 +149,12 @@ func (s *AuthService) getToken(ctx context.Context,
 	}
 
 	if err := json.NewEncoder(&body).Encode(payload); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	reqUrl, err := url.JoinPath(basicUrl, "spi", "login", "submit")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -164,7 +165,7 @@ func (s *AuthService) getToken(ctx context.Context,
 	)
 
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	req.Header.Set("accept", "application/json, text/plain, */*")
@@ -173,14 +174,14 @@ func (s *AuthService) getToken(ctx context.Context,
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer resp.Body.Close()
 
 	// 读取响应体
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	// 完整版响应
@@ -200,12 +201,12 @@ func (s *AuthService) getToken(ctx context.Context,
 	}
 
 	if err := json.Unmarshal(respBody, &tokenResponse); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	if tokenResponse.Data.AccessToken == "" || !tokenResponse.Success {
-		return "", ErrPasswordNotMatch
+		return "", "", ErrPasswordNotMatch
 	}
 
-	return tokenResponse.Data.AccessToken, nil
+	return tokenResponse.Data.AccessToken, tokenResponse.Data.RefreshToken, nil
 }
