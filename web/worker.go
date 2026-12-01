@@ -11,7 +11,6 @@ import (
 
 	"github.com/lipcoder/uplus/internal/app"
 	"github.com/lipcoder/uplus/internal/auth"
-	"github.com/lipcoder/uplus/internal/course"
 	"github.com/lipcoder/uplus/internal/database"
 	"github.com/lipcoder/uplus/internal/signin"
 )
@@ -62,9 +61,11 @@ type manager struct {
 
 func newManager(ctx context.Context, store *database.Store, logger *slog.Logger) *manager {
 	m := &manager{ctx: ctx, store: store, logger: logger,
-		course: course.NewCourse(&http.Client{Timeout: 5 * time.Second}),
-		auth:   auth.NewAuthService(&http.Client{Timeout: 10 * time.Second}, "https://uc.eduplus.net"),
-		sign:   signin.NewSignInService(&http.Client{Timeout: 10 * time.Second}),
+		// 认证接口在 uc.eduplus.net，课程/签到 API 在 www.eduplus.net；
+		// 传错域名会拿到前端 index.html，表现为 JSON 解析失败。
+		course: newCourseSignInClient(&http.Client{Timeout: 5 * time.Second}, "https://www.eduplus.net"),
+		auth:   passwordAuth{auth.NewAuthService(&http.Client{Timeout: 10 * time.Second}, "https://uc.eduplus.net")},
+		sign:   signin.NewSignInService(&http.Client{Timeout: 10 * time.Second}, "https://www.eduplus.net"),
 		jobs:   make(map[string]job), statuses: make(map[string]accountStatus), completed: make(map[string]string), detected: make(map[signInKey]time.Time)}
 	return m
 }

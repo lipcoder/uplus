@@ -29,18 +29,20 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 		return false, app.CourseSignInNill
 	}
 
-	var reqUrl string
-	var err error
-	if CodeDistance == "200" {
-		reqUrl, err = url.JoinPath(s.basicUrl, "api", "course", "clock_in", "study?signInId="+url.PathEscape(CourseSignInID))
-	} else {
-		reqUrl, err = url.JoinPath(s.basicUrl, "api", "course", "clock_in", "study?signInId="+url.PathEscape(CourseSignInID)+"&codeDistance="+url.PathEscape(CodeDistance))
-	}
+	// 查询参数走 RawQuery，避免 "?" 被 url.JoinPath 转义成 "%3F" 进入路径。
+	reqUrl, err := url.Parse(s.basicUrl)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}
+	reqUrl = reqUrl.JoinPath("api", "course", "clock_in", "study")
+	query := reqUrl.Query()
+	query.Set("signInId", CourseSignInID)
+	if CodeDistance != "" && CodeDistance != "200" {
+		query.Set("codeDistance", CodeDistance)
+	}
+	reqUrl.RawQuery = query.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqUrl, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqUrl.String(), nil)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
 	}
@@ -59,6 +61,9 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+	}
+	if err := app.CheckJSONResponse(resp, body); err != nil {
+		return false, err
 	}
 
 	type SignInResponse struct {
