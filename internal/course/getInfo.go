@@ -10,13 +10,14 @@ import (
 )
 
 var (
-	ErrTokenEmpty        = errors.New("token 为空")
-	ErrTokenExpired      = errors.New("token 过期")
-	ErrCourseIDEmpty     = errors.New("courseID 为空")
-	ErrTeachClassIDEmpty = errors.New("teachClassID 为空")
-	ErrUserIDEmpty       = errors.New("userID 为空")
-	ErrHomeworkIDEmpty   = errors.New("homeworkId is empty")
-	ErrQuestionIDEmpty   = errors.New("questionId is empty")
+	ErrTokenEmpty         = errors.New("token 为空")
+	ErrTokenExpired       = errors.New("token 过期")
+	ErrCourseIDEmpty      = errors.New("courseID 为空")
+	ErrTeachClassIDEmpty  = errors.New("teachClassID 为空")
+	ErrUserIDEmpty        = errors.New("userID 为空")
+	ErrHomeworkIDEmpty    = errors.New("homeworkId is empty")
+	ErrQuestionIDEmpty    = errors.New("questionId is empty")
+	ErrUnsupportedQsnType = errors.New("不被支持的 qsnType")
 )
 
 type CourseService struct {
@@ -748,4 +749,226 @@ func (c *CourseService) GetHomeworkQuestions(
 	}
 
 	return homeworkQuestionListResponse, nil
+}
+
+// QuestionDetailResponse 单题详情响应，Data 延迟到确定题型后再解析
+type QuestionDetailResponse struct {
+	Code    int             `json:"code"`
+	Data    json.RawMessage `json:"data"`
+	Success bool            `json:"success"`
+	Tracer  string          `json:"tracer"`
+	Message string          `json:"message"`
+	Status  int             `json:"status"`
+}
+
+// Option 对应选择题的选项信息
+type Option struct {
+	ID      string `json:"id"`
+	Content string `json:"optionContent"`
+}
+
+// Attachment 对应简答题的附件信息
+type Attachment struct {
+	ID             string  `json:"id"`
+	OriginFileName string  `json:"originFileName"`
+	URL            string  `json:"url"`
+	FileSize       float64 `json:"fileSize"`
+	Type           string  `json:"type"`
+	CreateTime     string  `json:"createTime"`
+}
+
+// 单选题 qsnType=1
+type SingleChoiceQuestion struct {
+	QsnType     int      `json:"qsnType"`
+	ID          string   `json:"id"`
+	HomeworkID  string   `json:"homeworkId"`
+	OrderNumber int      `json:"orderNumber"`
+	TitleText   string   `json:"titleText"`
+	EveryScore  float64  `json:"everyScore"`
+	Difficulty  int      `json:"difficulty"`
+	IsAutojudge int      `json:"isAutojudge"`
+	Options     []Option `json:"options"`
+	Answer      *string  `json:"answer"`
+	Tip         *string  `json:"tip"`
+	UserAnswer  *string  `json:"userAnswer"`
+	UserScore   *float64 `json:"userScore"`
+	IsCorrect   *int     `json:"isCorrect"`
+	Knowledges  string   `json:"knowledges"`
+	Labels      string   `json:"labels"`
+}
+
+// 多选题 qsnType=2
+type MultiChoiceQuestion struct {
+	QsnType     int      `json:"qsnType"`
+	ID          string   `json:"id"`
+	HomeworkID  string   `json:"homeworkId"`
+	OrderNumber int      `json:"orderNumber"`
+	TitleText   string   `json:"titleText"`
+	EveryScore  float64  `json:"everyScore"`
+	Difficulty  int      `json:"difficulty"`
+	IsAutojudge int      `json:"isAutojudge"`
+	Options     []Option `json:"options"`
+	Answer      *string  `json:"answer"`
+	Tip         *string  `json:"tip"`
+	UserAnswer  *string  `json:"userAnswer"`
+	UserScore   *float64 `json:"userScore"`
+	IsCorrect   *int     `json:"isCorrect"`
+	Knowledges  string   `json:"knowledges"`
+	Labels      string   `json:"labels"`
+}
+
+// 判断题 qsnType=3
+type TrueFalseQuestion struct {
+	QsnType     int      `json:"qsnType"`
+	ID          string   `json:"id"`
+	HomeworkID  string   `json:"homeworkId"`
+	OrderNumber int      `json:"orderNumber"`
+	TitleText   string   `json:"titleText"`
+	EveryScore  float64  `json:"everyScore"`
+	Difficulty  int      `json:"difficulty"`
+	IsAutojudge int      `json:"isAutojudge"`
+	Answer      *string  `json:"answer"`
+	Tip         *string  `json:"tip"`
+	UserAnswer  *string  `json:"userAnswer"`
+	UserScore   *float64 `json:"userScore"`
+	IsCorrect   *int     `json:"isCorrect"`
+	Knowledges  string   `json:"knowledges"`
+	Labels      string   `json:"labels"`
+}
+
+// 填空题 qsnType=6
+type FillBlankQuestion struct {
+	QsnType         int      `json:"qsnType"`
+	ID              string   `json:"id"`
+	HomeworkID      string   `json:"homeworkId"`
+	OrderNumber     int      `json:"orderNumber"`
+	TitleText       string   `json:"titleText"`
+	EveryScore      float64  `json:"everyScore"`
+	Difficulty      int      `json:"difficulty"`
+	IsAutojudge     int      `json:"isAutojudge"`
+	Answer          *string  `json:"answer"`
+	Tip             *string  `json:"tip"`
+	UserAnswer      *string  `json:"userAnswer"`
+	UserScore       *float64 `json:"userScore"`
+	IsCorrect       *int     `json:"isCorrect"`
+	TiankongCount   int      `json:"tiankongCount"`
+	FillBlankResult []bool   `json:"fillBlankResult"`
+	IsCase          int      `json:"isCase"`
+	IsOrder         int      `json:"isOrder"`
+	Knowledges      string   `json:"knowledges"`
+	Labels          string   `json:"labels"`
+}
+
+// 简答题 qsnType=7
+type ShortAnswerQuestion struct {
+	QsnType        int         `json:"qsnType"`
+	ID             string      `json:"id"`
+	HomeworkID     string      `json:"homeworkId"`
+	OrderNumber    int         `json:"orderNumber"`
+	TitleText      string      `json:"titleText"`
+	EveryScore     float64     `json:"everyScore"`
+	Difficulty     int         `json:"difficulty"`
+	IsAutojudge    int         `json:"isAutojudge"`
+	Answer         *string     `json:"answer"`
+	Tip            *string     `json:"tip"`
+	UserAnswer     *string     `json:"userAnswer"`
+	UserScore      *float64    `json:"userScore"`
+	IsCorrect      *int        `json:"isCorrect"`
+	AttachmentType int         `json:"attachmentType"`
+	AttachmentStu  *Attachment `json:"attachmentStu"`
+	Knowledges     string      `json:"knowledges"`
+	Labels         string      `json:"labels"`
+}
+
+// GetQuestionDetail 按 questionId 读题，qsnType 决定返回哪种题型结构体
+func (c *CourseService) GetQuestionDetail(
+	ctx context.Context,
+	token string,
+	qsnType int,
+	questionID string,
+) (any, error) {
+	if token == "" {
+		return nil, ErrTokenEmpty
+	}
+	if questionID == "" {
+		return nil, ErrQuestionIDEmpty
+	}
+
+	reqUrl, err := url.JoinPath(
+		c.basicUrl,
+		"api", "course", "homeworkQuestions", questionID, "student", "detail",
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqUrl,
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	var questionDetailResponse QuestionDetailResponse
+	if err = json.Unmarshal(body, &questionDetailResponse); err != nil {
+		return nil, err
+	}
+
+	switch qsnType {
+	case 1:
+		var singleChoiceQuestion SingleChoiceQuestion
+		if err = json.Unmarshal(questionDetailResponse.Data, &singleChoiceQuestion); err != nil {
+			return nil, err
+		}
+		return singleChoiceQuestion, nil
+
+	case 2:
+		var multiChoiceQuestion MultiChoiceQuestion
+		if err = json.Unmarshal(questionDetailResponse.Data, &multiChoiceQuestion); err != nil {
+			return nil, err
+		}
+		return multiChoiceQuestion, nil
+
+	case 3:
+		var trueFalseQuestion TrueFalseQuestion
+		if err = json.Unmarshal(questionDetailResponse.Data, &trueFalseQuestion); err != nil {
+			return nil, err
+		}
+		return trueFalseQuestion, nil
+
+	case 6:
+		var fillBlankQuestion FillBlankQuestion
+		if err = json.Unmarshal(questionDetailResponse.Data, &fillBlankQuestion); err != nil {
+			return nil, err
+		}
+		return fillBlankQuestion, nil
+
+	case 7:
+		var shortAnswerQuestion ShortAnswerQuestion
+		if err = json.Unmarshal(questionDetailResponse.Data, &shortAnswerQuestion); err != nil {
+			return nil, err
+		}
+		return shortAnswerQuestion, nil
+	}
+
+	return nil, ErrUnsupportedQsnType
 }
