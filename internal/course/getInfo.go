@@ -1,0 +1,751 @@
+package course
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+)
+
+var (
+	ErrTokenEmpty        = errors.New("token 为空")
+	ErrTokenExpired      = errors.New("token 过期")
+	ErrCourseIDEmpty     = errors.New("courseID 为空")
+	ErrTeachClassIDEmpty = errors.New("teachClassID 为空")
+	ErrUserIDEmpty       = errors.New("userID 为空")
+	ErrHomeworkIDEmpty   = errors.New("homeworkId is empty")
+	ErrQuestionIDEmpty   = errors.New("questionId is empty")
+)
+
+type CourseService struct {
+	client   *http.Client
+	basicUrl string
+}
+
+func NewCourse(client *http.Client, basicUrl string) *CourseService {
+	return &CourseService{client: client, basicUrl: basicUrl}
+}
+
+// LoginResponse 对应最外层响应结构
+type LoginResponse struct {
+	Code    int       `json:"code"`
+	Data    LoginData `json:"data"`
+	Success bool      `json:"success"`
+	Tracer  string    `json:"tracer"`
+	Message string    `json:"message"`
+	Status  int       `json:"status"`
+}
+
+// LoginData 对应 data 结构
+type LoginData struct {
+	Identity Identity `json:"identity"`
+	Organ    Organ    `json:"organ"`
+	Pms      Pms      `json:"pms"`
+}
+
+// Identity 对应用户身份信息
+type Identity struct {
+	Token       Token  `json:"token"`
+	UserID      string `json:"userid"`
+	Username    string `json:"username"`
+	Mobile      string `json:"mobile"`
+	CallingCode string `json:"callingCode"`
+	CustomerID  string `json:"customerId"`
+	ExpireAt    int64  `json:"expireAt"`
+	Name        string `json:"name"`
+	Sex         string `json:"sex"`
+}
+
+// Token 对应 token 结构
+type Token struct {
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+}
+
+// Organ 对应组织机构信息
+type Organ struct {
+	MemberID          string `json:"memberId"`
+	MemberName        string `json:"memberName"`
+	OrganizedCode     string `json:"organizedCode"`
+	IdentityType      string `json:"identityType"`
+	IdentityTypeTitle string `json:"identityTypeTitle"`
+	ID                string `json:"id"`
+	Code              string `json:"code"`
+	Name              string `json:"name"`
+	LeafOrganID       string `json:"leafOrganId"`
+	LeafOrganName     string `json:"leafOrganName"`
+	LeafOrganCode     string `json:"leafOrganCode"`
+	MajorName         string `json:"majorName"`
+	MajorID           string `json:"majorId"`
+	ClassradeName     string `json:"classradeName"`
+	ClassradeID       string `json:"classradeId"`
+}
+
+// Pms 对应权限/模块信息
+type Pms struct {
+	Exam       int64       `json:"exam"`
+	Bigdata    int64       `json:"bigdata"`
+	Obe        int64       `json:"obe"`
+	Attachment json.Number `json:"attachment"` // 超出 int64 上限，用 json.Number 保留原文
+	Course     int64       `json:"course"`
+	Grad       int64       `json:"grad"`
+	Base       int64       `json:"base"`
+}
+
+// GetStudentInfo 获取学生信息，返回是否成功获取学生信息，学生ID，以及错误信息
+func (c *CourseService) GetStudentInfo(
+	ctx context.Context,
+	token string,
+) (LoginResponse, error) {
+
+	if token == "" {
+		return LoginResponse{}, ErrTokenEmpty
+	}
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "base", "session", "token")
+	if err != nil {
+		return LoginResponse{}, err
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqUrl,
+		nil,
+	)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Access-Token", token)
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return LoginResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return LoginResponse{}, err
+	}
+	var response LoginResponse
+	err = json.Unmarshal(body, &response)
+	if err != nil {
+		return LoginResponse{}, err
+	}
+
+	if !response.Success || response.Status != 200 || response.Data.Identity.UserID == "" {
+		return LoginResponse{}, nil
+	}
+
+	return response, nil
+
+}
+
+// CourseResponse 对应最外层响应结构
+type CourseResponse struct {
+	Code    int      `json:"code"`
+	Data    []Course `json:"data"`
+	Success bool     `json:"success"`
+	Tracer  string   `json:"tracer"`
+	Message string   `json:"message"`
+	Status  int      `json:"status"`
+}
+
+// Course 对应 data 中的课程结构
+type Course struct {
+	ID                string       `json:"id"`
+	Name              string       `json:"name"`
+	Type              string       `json:"type"`
+	TypeTitle         string       `json:"typeTitle"`
+	StartTime         int64        `json:"startTime"`
+	EndTime           int64        `json:"endTime"`
+	Creator           string       `json:"creator"`
+	OrgID             string       `json:"orgId"`
+	Icon              string       `json:"icon"`
+	Term              string       `json:"term"`
+	VideoDrag         bool         `json:"videoDrag"`
+	PublicStatus      string       `json:"publicStatus"`
+	PublicStatusTitle string       `json:"publicStatusTitle"`
+	Focus             bool         `json:"focus"`
+	TeachClasses      []TeachClass `json:"teachClasses"`
+	Leader            bool         `json:"leader"`
+	CourseSignInOpen  bool         `json:"courseSignInOpen"`
+}
+
+// TeachClass 对应 teachClasses 中的教学班结构
+type TeachClass struct {
+	CreateAt                    int64         `json:"createAt"`
+	UpdateAt                    int64         `json:"updateAt"`
+	CreateBy                    string        `json:"createBy"`
+	UpdateBy                    string        `json:"updateBy"`
+	ID                          string        `json:"id"`
+	Name                        string        `json:"name"`
+	CourseID                    string        `json:"courseId"`
+	Code                        string        `json:"code"`
+	HomeworkWeightChange        string        `json:"homeworkWeightChange"`
+	HomeworkWeightChangeTitle   string        `json:"homeworkWeightChangeTitle"`
+	ExperimentWeightChange      string        `json:"experimentWeightChange"`
+	ExperimentWeightChangeTitle string        `json:"experimentWeightChangeTitle"`
+	TeacherTeachClassModels     []interface{} `json:"teacherTeachClassModels"`
+}
+
+// GetCourseSignInInfo 获取课程所有信息
+func (c *CourseService) GetCourseInfo(
+	ctx context.Context,
+	token string,
+) (CourseResponse, error) {
+	if token == "" {
+		return CourseResponse{}, ErrTokenEmpty
+	}
+
+	raqURL, err := url.JoinPath(c.basicUrl, "api", "course", "courses", "v1", "study")
+	if err != nil {
+		return CourseResponse{}, err
+	}
+	raqURL += "?types=" + url.QueryEscape("Theory,Train")
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raqURL, nil)
+	if err != nil {
+		return CourseResponse{}, err
+	}
+
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return CourseResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return CourseResponse{}, err
+	}
+
+	var courseResponse CourseResponse
+	if err = json.Unmarshal(body, &courseResponse); err != nil {
+		return CourseResponse{}, err
+	}
+
+	return courseResponse, nil
+}
+
+// HomeworkListResponse 对应最外层响应结构
+type HomeworkListResponse struct {
+	Code    int            `json:"code"`
+	Data    []HomeworkItem `json:"data"`
+	Success bool           `json:"success"`
+	Tracer  string         `json:"tracer"`
+	Message string         `json:"message"`
+	Status  int            `json:"status"`
+}
+
+// HomeworkItem 对应 data 数组中的每一条作业记录
+type HomeworkItem struct {
+	ID                          string      `json:"id"`
+	CourseID                    string      `json:"courseId"`
+	TeachClassID                string      `json:"teachClassId"`
+	HomeworkID                  string      `json:"homeworkId"`
+	EndTime                     int64       `json:"endTime"`
+	ReadType                    int         `json:"readType"`
+	ShowAnswer                  int         `json:"showAnswer"`
+	ShowScore                   int         `json:"showScore"`
+	Weight                      float64     `json:"weight"`
+	SubmitTask                  int         `json:"submitTask"`
+	ReviewTask                  int         `json:"reviewTask"`
+	Sequence                    float64     `json:"sequence"`
+	Creator                     string      `json:"creator"`
+	CreatorID                   string      `json:"creatorId"`
+	CreateTime                  int64       `json:"createTime"`
+	DelaySubmit                 int         `json:"delaySubmit"`
+	DelaySubmitExtendedTime     int         `json:"delaySubmitExtendedTime"`
+	MultipleAnswerScoreStrategy int         `json:"multipleAnswerScoreStrategy"`
+	OptionDisordered            int         `json:"optionDisordered"`
+	QuestionDisordered          int         `json:"questionDisordered"`
+	AiReviewStatus              string      `json:"aiReviewStatus"`
+	AiReviewStatusTitle         string      `json:"aiReviewStatusTitle"`
+	HomeworkDTO                 HomeworkDTO `json:"homeworkDTO"`
+	PublishSum                  int         `json:"publishSum"`
+}
+
+// HomeworkDTO 对应 homeworkDTO 结构
+type HomeworkDTO struct {
+	ID                  string        `json:"id"`
+	CourseID            string        `json:"courseId"`
+	Name                string        `json:"name"`
+	TotalScore          float64       `json:"totalScore"`
+	OrderNumber         int           `json:"orderNumber"`
+	Creator             string        `json:"creator"`
+	CreatorID           string        `json:"creatorId"`
+	CreateTime          int64         `json:"createTime"`
+	IsDelete            int           `json:"isDelete"`
+	QuestionCount       int           `json:"questionCount"`
+	HomeworkQuestionBOs []interface{} `json:"homeworkQuestionBOs"`
+	Status              int           `json:"status"`
+	SubStatus           int           `json:"subStatus"`
+	UserScore           float64       `json:"userScore"`
+	ShowAnswer          int           `json:"showAnswer"`
+	ShowScore           int           `json:"showScore"`
+}
+
+// GetTaskInfo 获取课程作业信息
+func (c *CourseService) GetTaskInfo(
+	ctx context.Context,
+	token string,
+	courseID string,
+) (HomeworkListResponse, error) {
+	if token == "" {
+		return HomeworkListResponse{}, ErrTokenEmpty
+	}
+	if courseID == "" {
+		return HomeworkListResponse{}, ErrCourseIDEmpty
+	}
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "homeworks", "published", "student")
+	if err != nil {
+		return HomeworkListResponse{}, err
+	}
+	reqUrl += "?courseId=" + url.QueryEscape(courseID)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqUrl,
+		nil,
+	)
+	if err != nil {
+		return HomeworkListResponse{}, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return HomeworkListResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return HomeworkListResponse{}, err
+	}
+
+	var homeworkListResponse HomeworkListResponse
+	if err = json.Unmarshal(body, &homeworkListResponse); err != nil {
+		return HomeworkListResponse{}, err
+	}
+
+	return homeworkListResponse, nil
+}
+
+// ExperimentReportPageResponse 对应最外层响应结构
+type ExperimentReportPageResponse struct {
+	Code    int                      `json:"code"`
+	Data    ExperimentReportPageData `json:"data"`
+	Success bool                     `json:"success"`
+	Tracer  string                   `json:"tracer"`
+	Message string                   `json:"message"`
+	Status  int                      `json:"status"`
+}
+
+// ExperimentReportPageData 对应 data 中的分页结构
+type ExperimentReportPageData struct {
+	Total      int              `json:"total"`
+	PageNumber int              `json:"pageNumber"`
+	Offset     int              `json:"offset"`
+	Limit      int              `json:"limit"`
+	PageSize   int              `json:"pageSize"`
+	Rows       []ExperimentItem `json:"rows"`
+}
+
+// ExperimentItem 对应 rows 中的每一条实验记录
+type ExperimentItem struct {
+	ID                      string             `json:"id"`
+	CourseID                string             `json:"courseId"`
+	TeachClassID            string             `json:"teachClassId"`
+	TestcaseID              string             `json:"testcaseId"`
+	ShowScore               string             `json:"showScore"`
+	ShowScoreTitle          string             `json:"showScoreTitle"`
+	SubmitTime              int64              `json:"submitTime"`
+	ReportRequired          string             `json:"reportRequired"`
+	ReportRequiredTitle     string             `json:"reportRequiredTitle"`
+	CodeRequired            string             `json:"codeRequired"`
+	CodeRequiredTitle       string             `json:"codeRequiredTitle"`
+	BeginTime               int64              `json:"beginTime"`
+	FinishTime              int64              `json:"finishTime"`
+	StudentCount            int                `json:"studentCount"`
+	Times                   int                `json:"times"`
+	Status                  string             `json:"status"`
+	StatusTitle             string             `json:"statusTitle"`
+	ShowDownloadManual      string             `json:"showDownloadManual"`
+	ShowDownloadManualTitle string             `json:"showDownloadManualTitle"`
+	RegulationParams        RegulationParams   `json:"regulationParams"`
+	Experiment              Experiment         `json:"experiment"`
+	ExperimentReports       []ExperimentReport `json:"experimentReports"`
+	HasJudge                bool               `json:"hasJudge"`
+	Snap                    bool               `json:"snap"`
+	PublishNum              int                `json:"publishNum"`
+}
+
+// RegulationParams 对应 regulationParams 结构
+type RegulationParams struct {
+	IsJudge                       bool    `json:"isJudge"`
+	OnlineReport                  string  `json:"onlineReport"`
+	NotEarlyEntry                 bool    `json:"notEarlyEntry"`
+	ReportScoreRate               float64 `json:"reportScoreRate"`
+	ReportUploadType              bool    `json:"reportUploadType"`
+	DelayExpPermission            bool    `json:"delayExpPermission"`
+	PauseExpPermission            bool    `json:"pauseExpPermission"`
+	ReportTemplateType            string  `json:"reportTemplateType"`
+	AutomaticSubmission           bool    `json:"automaticSubmission"`
+	AiAssistantPermission         bool    `json:"aiAssistantPermission"`
+	ExistReportTemplateID         string  `json:"existReportTemplateId"`
+	SeeExpStepsPermission         bool    `json:"seeExpStepsPermission"`
+	SeeExpResultPermission        bool    `json:"seeExpResultPermission"`
+	CopyExpManualPermission       bool    `json:"copyExpManualPermission"`
+	ResubmissionsNotAllowed       bool    `json:"resubmissionsNotAllowed"`
+	ExistNewReportTemplateID      string  `json:"existNewReportTemplateId"`
+	PasteExpReportPermission      bool    `json:"pasteExpReportPermission"`
+	SeeExpAnalysisPermission      bool    `json:"seeExpAnalysisPermission"`
+	SeeExpSourceCodePermission    bool    `json:"seeExpSourceCodePermission"`
+	CopyNormalExpCodePermission   bool    `json:"copyNormalExpCodePermission"`
+	SeeExpIntroductionPermission  bool    `json:"seeExpIntroductionPermission"`
+	CopyNormalExpManualPermission bool    `json:"copyNormalExpManualPermission"`
+}
+
+// Experiment 对应 experiment 结构
+type Experiment struct {
+	ID            string                 `json:"id"`
+	CourseID      string                 `json:"courseId"`
+	Name          string                 `json:"name"`
+	Type          string                 `json:"type"`
+	TypeTitle     string                 `json:"typeTitle"`
+	ExperimentID  string                 `json:"experimentId"`
+	PeriodMinutes int                    `json:"periodMinutes"`
+	Publish       []interface{}          `json:"publish"`
+	Resource      ExperimentResource     `json:"resource"`
+	Platform      string                 `json:"platform"`
+	PlatformTitle string                 `json:"platformTitle"`
+	EnvType       string                 `json:"envType"`
+	EnvTypeTitle  string                 `json:"envTypeTitle"`
+	JsonData      map[string]interface{} `json:"jsonData"`
+	CourseWare    string                 `json:"courseWare"`
+}
+
+// ExperimentResource 对应 experiment.resource 结构
+type ExperimentResource struct {
+	NodeSize    int    `json:"nodeSize"`
+	UseEip      string `json:"useEip"`
+	UseEipTitle string `json:"useEipTitle"`
+}
+
+// ExperimentReport 对应 experimentReports 中的单条报告
+type ExperimentReport struct {
+	ID           string `json:"id"`
+	TestcaseID   string `json:"testcaseId"`
+	UserID       string `json:"userId"`
+	ReportFileID string `json:"reportFileId"`
+	SubmitTime   int64  `json:"submitTime"`
+	PdfURL       string `json:"pdfUrl"`
+	Status       string `json:"status"`
+	StatusTitle  string `json:"statusTitle"`
+	Reason       string `json:"reason"`
+	ReasonTitle  string `json:"reasonTitle"`
+}
+
+// GetExperimentInfo 获取课程实验信息
+func (c *CourseService) GetExperimentInfo(
+	ctx context.Context,
+	token string,
+	teachClassID string,
+	userID string,
+) (ExperimentReportPageResponse, error) {
+	if token == "" {
+		return ExperimentReportPageResponse{}, ErrTokenEmpty
+	}
+	if teachClassID == "" {
+		return ExperimentReportPageResponse{}, ErrTeachClassIDEmpty
+	}
+	if userID == "" {
+		return ExperimentReportPageResponse{}, ErrUserIDEmpty
+	}
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "teach_classes", teachClassID, "experiments")
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+	reqUrl += "?userId=" + url.QueryEscape(userID) + "&details=report,experiment,usedTimes,experiment.other"
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqUrl,
+		nil,
+	)
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+
+	var experimentReportPageResponse ExperimentReportPageResponse
+	if err = json.Unmarshal(body, &experimentReportPageResponse); err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+
+	return experimentReportPageResponse, nil
+}
+
+// CourseFileListResponse 对应最外层响应结构
+type CourseFileListResponse struct {
+	Code    int                `json:"code"`
+	Data    CourseFileListData `json:"data"`
+	Success bool               `json:"success"`
+	Tracer  string             `json:"tracer"`
+	Message string             `json:"message"`
+	Status  int                `json:"status"`
+}
+
+// CourseFileListData 对应 data 结构
+type CourseFileListData struct {
+	SizeSpace   float64             `json:"sizeSpace"`
+	MaxSpace    float64             `json:"maxSpace"`
+	FieldList   []CourseFile        `json:"fieldList"`
+	CatalogInfo []CourseCatalogInfo `json:"catalogInfo"`
+}
+
+// CourseFile 对应 fieldList 中的每个文件/文件夹
+type CourseFile struct {
+	ID             string  `json:"id"`
+	RenterType     string  `json:"renterType"`
+	RenterID       string  `json:"renterId"`
+	Name           string  `json:"name"`
+	OriginFileName string  `json:"originFileName"`
+	Type           string  `json:"type"`     // 文件夹项可能没有该字段
+	FilePath       string  `json:"filePath"` // 文件夹项可能没有该字段
+	IsPublic       bool    `json:"isPublic"`
+	FileSize       float64 `json:"fileSize"`
+	CreateTime     string  `json:"createTime"` // 注意：是字符串，不是时间戳
+	CreatorID      string  `json:"creatorId"`
+	TotalDowns     int     `json:"totalDowns"`
+	Remark         string  `json:"remark"` // 文件夹项可能没有该字段
+	IsDelete       int     `json:"isDelete"`
+	URL            string  `json:"url"` // 文件夹项可能没有该字段
+	PID            string  `json:"pid"`
+	IsFolder       bool    `json:"isFolder"`
+	VirtualPath    string  `json:"virtualPath"`
+	Sort           int     `json:"sort"`
+	Public         bool    `json:"public"`
+}
+
+// CourseCatalogInfo 对应 catalogInfo 中的目录信息
+type CourseCatalogInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	PID  string `json:"pid"` // "0" 是字符串
+}
+
+// GetCourseMaterialsInfo 获取课程材料信息
+func (c *CourseService) GetCourseFileInfo(
+	ctx context.Context,
+	token string,
+	courseID string,
+) (CourseFileListResponse, error) {
+	if token == "" {
+		return CourseFileListResponse{}, ErrTokenEmpty
+	}
+	if courseID == "" {
+		return CourseFileListResponse{}, ErrCourseIDEmpty
+	}
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "course_materials", "students")
+	if err != nil {
+		return CourseFileListResponse{}, err
+	}
+	reqUrl += "?courseId=" + url.QueryEscape(courseID)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqUrl,
+		nil,
+	)
+	if err != nil {
+		return CourseFileListResponse{}, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return CourseFileListResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return CourseFileListResponse{}, err
+	}
+
+	var courseFileListResponse CourseFileListResponse
+	if err = json.Unmarshal(body, &courseFileListResponse); err != nil {
+		return CourseFileListResponse{}, err
+	}
+
+	return courseFileListResponse, nil
+}
+
+// 获取当前TID的所有实验报告数据，reportFileId较为重要
+func (c *CourseService) GetAllExperimentInfo(
+	ctx context.Context,
+	token string,
+	teachClassID string,
+) (ExperimentReportPageResponse, error) {
+	if token == "" {
+		return ExperimentReportPageResponse{}, ErrTokenEmpty
+	}
+	if teachClassID == "" {
+		return ExperimentReportPageResponse{}, ErrTeachClassIDEmpty
+	}
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "teach_classes", teachClassID, "experiments")
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+	reqUrl += "?details=report,experiment,usedTimes,experiment.other"
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqUrl,
+		nil,
+	)
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+
+	var experimentReportPageResponse ExperimentReportPageResponse
+	if err = json.Unmarshal(body, &experimentReportPageResponse); err != nil {
+		return ExperimentReportPageResponse{}, err
+	}
+
+	return experimentReportPageResponse, nil
+}
+
+// GetHomeworkQuestions 获取作业题目列表（不含题干和选项）
+// HomeworkQuestionListResponse 对应题目列表接口的最外层响应
+type HomeworkQuestionListResponse struct {
+	Code    int                    `json:"code"`
+	Data    []HomeworkQuestionItem `json:"data"`
+	Success bool                   `json:"success"`
+	Tracer  string                 `json:"tracer"`
+	Message string                 `json:"message"`
+	Status  int                    `json:"status"`
+}
+
+// HomeworkQuestionItem 对应 /api/course/homeworkQuestions/student 的 data 数组元素
+// 注意：这个接口只返回题目 ID 和元信息，不含题干和选项
+type HomeworkQuestionItem struct {
+	ID                        string  `json:"id"` // 就是 questionId
+	OrderNumber               int     `json:"orderNumber"`
+	QsnType                   int     `json:"qsnType"` // 1单选 2多选 3判断 6填空 7简答 10其他
+	EveryScore                float64 `json:"everyScore"`
+	IsAnswer                  bool    `json:"isAnswer"` // 0未作答 1已作答
+	TranFer                   bool    `json:"tranFer"`
+	ProgramBlankStrategy      string  `json:"programBlankStrategy"`
+	ProgramBlankStrategyTitle string  `json:"programBlankStrategyTitle"`
+	ProgramScoreStrategy      string  `json:"programScoreStrategy"`
+	ProgramScoreStrategyTitle string  `json:"programScoreStrategyTitle"`
+}
+
+// GetHomeworkQuestions 按 homeworkId 获取题目 ID 列表（不含题干和选项）
+func (c *CourseService) GetHomeworkQuestions(
+	ctx context.Context,
+	token string,
+	homeworkID string,
+) (HomeworkQuestionListResponse, error) {
+	if token == "" {
+		return HomeworkQuestionListResponse{}, ErrTokenEmpty
+	}
+	if homeworkID == "" {
+		return HomeworkQuestionListResponse{}, ErrHomeworkIDEmpty
+	}
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "homeworkQuestions", "student")
+	if err != nil {
+		return HomeworkQuestionListResponse{}, err
+	}
+	reqUrl += "?homeworkId=" + url.QueryEscape(homeworkID)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqUrl,
+		nil,
+	)
+	if err != nil {
+		return HomeworkQuestionListResponse{}, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return HomeworkQuestionListResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return HomeworkQuestionListResponse{}, err
+	}
+
+	var homeworkQuestionListResponse HomeworkQuestionListResponse
+	if err = json.Unmarshal(body, &homeworkQuestionListResponse); err != nil {
+		return HomeworkQuestionListResponse{}, err
+	}
+
+	return homeworkQuestionListResponse, nil
+}
