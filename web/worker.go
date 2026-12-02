@@ -16,8 +16,8 @@ import (
 )
 
 type courseService interface {
-	GetCourseSignInID(context.Context, string) (string, error)
-	GetSignInInfoAndParse(context.Context, string, string) (string, int, error)
+	GetCourseSignInStatusAndID(context.Context, string) (bool, string, error)
+	GetCourseSignInInfo(context.Context, string, string) (string, int, error)
 }
 type authService interface {
 	AuthWithPassword(context.Context, string, string) (string, error)
@@ -63,7 +63,7 @@ func newManager(ctx context.Context, store *database.Store, logger *slog.Logger)
 	m := &manager{ctx: ctx, store: store, logger: logger,
 		// 认证接口在 uc.eduplus.net，课程/签到 API 在 www.eduplus.net；
 		// 传错域名会拿到前端 index.html，表现为 JSON 解析失败。
-		course: newCourseSignInClient(&http.Client{Timeout: 5 * time.Second}, "https://www.eduplus.net"),
+		course: newCourseClient(&http.Client{Timeout: 5 * time.Second}, "https://www.eduplus.net"),
 		auth:   passwordAuth{auth.NewAuthService(&http.Client{Timeout: 10 * time.Second}, "https://uc.eduplus.net")},
 		sign:   signin.NewSignInService(&http.Client{Timeout: 10 * time.Second}, "https://www.eduplus.net"),
 		jobs:   make(map[string]job), statuses: make(map[string]accountStatus), completed: make(map[string]string), detected: make(map[signInKey]time.Time)}
@@ -177,31 +177,16 @@ func (m *manager) work(ctx context.Context, a database.ManagedAccount, polling *
 }
 
 func (m *manager) check(ctx context.Context, a *database.ManagedAccount) {
-	id, err := m.course.GetCourseSignInID(ctx, a.Token)
-	if errors.Is(err, app.ErrTokenInvalid) || errors.Is(err, app.ErrTokenNill) {
-		token, authErr := m.auth.AuthWithPassword(ctx, a.Phone, a.Password)
-		if authErr != nil {
-			if ctx.Err() == nil {
-				m.report(a.Phone, fmt.Errorf("重新认证失败: %w", authErr))
-			}
-			return
-		}
-		if err := m.store.UpdateToken(ctx, a.Phone, token); err != nil {
-			m.report(a.Phone, err)
-			return
-		}
-		a.Token = token
-		id, err = m.course.GetCourseSignInID(ctx, a.Token)
-	}
+	open, id, err := m.signInTarget(ctx, a)
 	if ctx.Err() != nil {
-		return
-	}
-	if errors.Is(err, app.CourseSignInNill) {
-		m.setStatus(a.Phone, "等待课程签到", nil, "")
 		return
 	}
 	if err != nil {
 		m.report(a.Phone, err)
+		return
+	}
+	if !open {
+		m.setStatus(a.Phone, "等待课程签到", nil, "")
 		return
 	}
 	m.statusMu.RLock()
@@ -211,7 +196,7 @@ func (m *manager) check(ctx context.Context, a *database.ManagedAccount) {
 		return
 	}
 	detected := m.firstDetected(a.Phone, id)
-	code, remaining, err := m.course.GetSignInInfoAndParse(ctx, a.Token, id)
+	code, remaining, err := m.course.GetCourseSignInInfo(ctx, a.Token, id)
 	if ctx.Err() != nil {
 		return
 	}
@@ -265,9 +250,28 @@ func (m *manager) check(ctx context.Context, a *database.ManagedAccount) {
 	}
 	m.statusMu.Lock()
 	m.completed[a.Phone] = id
+	// 已完成的签到不会再被查询，顺手清掉首次发现时间，避免 map 随签到次数增长。
+	delete(m.detected, signInKey{a.Phone, id})
 	s := m.statuses[a.Phone]
 	s.Status, s.RemainingSeconds, s.LastSignIn = "签到成功", nil, time.Now().Format(time.RFC3339)
 	m.statuses[a.Phone] = s
 	m.statusMu.Unlock()
 	m.logger.Info("课程签到成功", "phone", a.Phone, "courseSignInId", id)
+}
+
+// signInTarget 查询当前课程签到状态；token 失效时重新认证并重试一次。
+func (m *manager) signInTarget(ctx context.Context, a *database.ManagedAccount) (bool, string, error) {
+	open, id, err := m.course.GetCourseSignInStatusAndID(ctx, a.Token)
+	if !errors.Is(err, app.ErrTokenInvalid) {
+		return open, id, err
+	}
+	token, authErr := m.auth.AuthWithPassword(ctx, a.Phone, a.Password)
+	if authErr != nil {
+		return false, "", fmt.Errorf("重新认证失败: %w", authErr)
+	}
+	if err := m.store.UpdateToken(ctx, a.Phone, token); err != nil {
+		return false, "", err
+	}
+	a.Token = token
+	return m.course.GetCourseSignInStatusAndID(ctx, a.Token)
 }
