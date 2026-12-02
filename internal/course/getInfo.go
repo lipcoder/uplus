@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -125,6 +126,10 @@ func (c *CourseService) GetStudentInfo(
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		return LoginResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return LoginResponse{}, err
@@ -136,7 +141,7 @@ func (c *CourseService) GetStudentInfo(
 	}
 
 	if !response.Success || response.Status != 200 || response.Data.Identity.UserID == "" {
-		return LoginResponse{}, nil
+		return LoginResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
 	}
 
 	return response, nil
@@ -222,6 +227,10 @@ func (c *CourseService) GetCourseInfo(
 		return CourseResponse{}, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return CourseResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -333,6 +342,10 @@ func (c *CourseService) GetTaskInfo(
 		return HomeworkListResponse{}, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return HomeworkListResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -505,6 +518,10 @@ func (c *CourseService) GetExperimentInfo(
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		return ExperimentReportPageResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return ExperimentReportPageResponse{}, err
@@ -607,6 +624,10 @@ func (c *CourseService) GetCourseFileInfo(
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		return CourseFileListResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return CourseFileListResponse{}, err
@@ -659,6 +680,10 @@ func (c *CourseService) GetAllExperimentInfo(
 		return ExperimentReportPageResponse{}, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return ExperimentReportPageResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -738,6 +763,10 @@ func (c *CourseService) GetHomeworkQuestions(
 		return HomeworkQuestionListResponse{}, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return HomeworkQuestionListResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -923,6 +952,10 @@ func (c *CourseService) GetQuestionDetail(
 		return nil, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
