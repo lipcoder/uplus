@@ -29,9 +29,6 @@ func (s *Store) initializeSettings(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("创建签到设置表失败: %w", err)
 	}
-	if err := s.initializePolling(ctx); err != nil {
-		return err
-	}
 	// 沿用原字段保存等待秒数，修正旧版允许的 0–9 秒设置。
 	if _, err := s.db.ExecContext(ctx, "UPDATE account_settings SET sign_in_seconds = 10 WHERE sign_in_seconds < 10"); err != nil {
 		return fmt.Errorf("更新签到开始秒数失败: %w", err)
