@@ -690,7 +690,7 @@ type HomeworkQuestionItem struct {
 	OrderNumber               int     `json:"orderNumber"`
 	QsnType                   int     `json:"qsnType"` // 1单选 2多选 3判断 6填空 7简答 10其他
 	EveryScore                float64 `json:"everyScore"`
-	IsAnswer                  bool    `json:"isAnswer"` // 0未作答 1已作答
+	IsAnswer                  int     `json:"isAnswer"` // 0未作答 1已作答 5已提交
 	TranFer                   bool    `json:"tranFer"`
 	ProgramBlankStrategy      string  `json:"programBlankStrategy"`
 	ProgramBlankStrategyTitle string  `json:"programBlankStrategyTitle"`

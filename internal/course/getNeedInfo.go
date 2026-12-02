@@ -101,7 +101,7 @@ type HomeworkInfo struct {
 	TaskInfo
 	QuestionID string
 	QsnType    int
-	IsAnswer   bool
+	IsAnswer   int
 }
 
 // GetQuestionID 获取作业的题目 ID 和题型及作答状态
@@ -135,4 +135,84 @@ func (c *CourseService) GetQuestionIDAndStatus(ctx context.Context, token string
 		}
 	}
 	return homeworkInfos, nil
+}
+
+type QuestionInfo struct {
+	HomeworkInfo
+	TitleText string
+	Options   []Option
+}
+
+// GetQuestionInfo 逐题读详情，把题干和选项打包成 QuestionInfo
+func (c *CourseService) GetQuestionInfo(ctx context.Context, token string, homeworkInfos []HomeworkInfo) ([]QuestionInfo, error) {
+	if token == "" {
+		return nil, ErrTokenEmpty
+	}
+	if len(homeworkInfos) == 0 {
+		return nil, errors.New("homeworkInfos is empty")
+	}
+
+	questionInfos := make([]QuestionInfo, 0, len(homeworkInfos))
+	for _, homeworkInfo := range homeworkInfos {
+		detail, err := c.GetQuestionDetail(ctx, token, homeworkInfo.QsnType, homeworkInfo.QuestionID)
+		if err != nil {
+			return nil, err
+		}
+
+		questionInfo := QuestionInfo{
+			HomeworkInfo: homeworkInfo,
+		}
+
+		switch v := detail.(type) {
+		case SingleChoiceQuestion:
+			questionInfo.TitleText = v.TitleText
+			questionInfo.Options = v.Options
+
+		case MultiChoiceQuestion:
+			questionInfo.TitleText = v.TitleText
+			questionInfo.Options = v.Options
+
+		case TrueFalseQuestion:
+			questionInfo.TitleText = v.TitleText
+
+		case FillBlankQuestion:
+			questionInfo.TitleText = v.TitleText
+
+		case ShortAnswerQuestion:
+			questionInfo.TitleText = v.TitleText
+
+		default:
+			return nil, ErrUnsupportedQsnType
+		}
+
+		questionInfos = append(questionInfos, questionInfo)
+	}
+
+	return questionInfos, nil
+}
+
+func (c *CourseService) FinishHomework(ctx context.Context, token string, AItoken string, QuestionInfos []QuestionInfo) error {
+	if token == "" {
+		return ErrTokenEmpty
+	}
+	if len(QuestionInfos) == 0 {
+		return errors.New("QuestionInfos is empty")
+	}
+
+	for _, questionInfo := range QuestionInfos {
+		if questionInfo.IsAnswer == 0 {
+			AIanswer, err := c.AskAI(ctx, AItoken, questionInfo.TitleText, questionInfo.Options)
+			if err != nil {
+				return err
+			}
+			answer, err := ParseAIAnswer(AIanswer, questionInfo.QsnType, questionInfo.Options)
+			if err != nil {
+				return err
+			}
+			if err := c.PutAnswer(ctx, token, questionInfo.QuestionID, answer); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
