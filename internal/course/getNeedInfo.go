@@ -72,7 +72,7 @@ func (c *CourseService) GetCourseSignInStatusAndID(ctx context.Context, token st
 	}
 
 	if len(response.Data) == 0 {
-		return false, "", fmt.Errorf("%w,%w", ErrCourseIDEmpty, ErrTeachClassIDEmpty)
+		return false, "", nil
 	}
 
 	for _, course := range response.Data {
