@@ -60,6 +60,28 @@ func (c *CourseService) GetTIDCID(ctx context.Context, token string) ([]NeedInfo
 	return needInfos, nil
 }
 
+func (c *CourseService) GetCourseSignInStatusAndID(ctx context.Context, token string)(bool, string, error){
+	if token == "" {
+		return false, "", ErrTokenEmpty
+	}
+
+	response, err := c.GetCourseInfo(ctx, token)
+	if err != nil {
+		return false, "", err
+	}
+
+	if len(response.Data) == 0 {
+		return false, "", fmt.Errorf("%w,%w", ErrCourseIDEmpty, ErrTeachClassIDEmpty)
+	}
+
+	for _, course := range response.Data {
+		if course.CourseSignInOpen {
+			return true, course.CourseSignInID, nil
+		}
+	}
+	return false, "", nil
+}
+
 type TaskInfo struct {
 	NeedInfo
 	HomeworkID string

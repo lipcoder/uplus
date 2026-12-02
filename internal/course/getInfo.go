@@ -172,6 +172,7 @@ type Course struct {
 	TeachClasses      []TeachClass `json:"teachClasses"`
 	Leader            bool         `json:"leader"`
 	CourseSignInOpen  bool         `json:"courseSignInOpen"`
+	CourseSignInID    string       `json:"courseSignInId"`
 }
 
 // TeachClass 对应 teachClasses 中的教学班结构
