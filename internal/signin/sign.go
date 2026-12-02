@@ -3,7 +3,6 @@ package signin
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -21,9 +20,6 @@ func NewSignInService(client *http.Client, basicUrl string) *SignIn {
 }
 
 func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string, CodeDistance string) (bool, error) {
-	if Token == "" {
-		return false, app.ErrTokenNill
-	}
 
 	if CourseSignInID == "" {
 		return false, app.CourseSignInNill
@@ -32,7 +28,7 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 	// 查询参数走 RawQuery，避免 "?" 被 url.JoinPath 转义成 "%3F" 进入路径。
 	reqUrl, err := url.Parse(s.basicUrl)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return false, err
 	}
 	reqUrl = reqUrl.JoinPath("api", "course", "clock_in", "study")
 	query := reqUrl.Query()
@@ -44,7 +40,7 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqUrl.String(), nil)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", app.ErrBuildRequest, err)
+		return false, err
 	}
 
 	req.Header.Set("Accept", "application/json, text/plain, */*")
@@ -54,15 +50,12 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
+		return false, err
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", app.ErrHTTPRequest, err)
-	}
-	if err := app.CheckJSONResponse(resp, body); err != nil {
 		return false, err
 	}
 
@@ -75,7 +68,7 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 
 	var signInResponse SignInResponse
 	if err := json.Unmarshal(body, &signInResponse); err != nil {
-		return false, fmt.Errorf("%w: %w", app.ErrJSONParse, err)
+		return false, err
 	}
 
 	return signInResponse.Data, nil
