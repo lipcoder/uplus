@@ -60,7 +60,8 @@ func (c *CourseService) GetTIDCID(ctx context.Context, token string) ([]NeedInfo
 	return needInfos, nil
 }
 
-func (c *CourseService) GetCourseSignInStatusAndID(ctx context.Context, token string)(bool, string, error){
+// GetCourseSignInStatusAndID 获取课程的签到状态和签到 ID
+func (c *CourseService) GetCourseSignInStatusAndID(ctx context.Context, token string) (bool, string, error) {
 	if token == "" {
 		return false, "", ErrTokenEmpty
 	}
@@ -80,6 +81,23 @@ func (c *CourseService) GetCourseSignInStatusAndID(ctx context.Context, token st
 		}
 	}
 	return false, "", nil
+}
+
+// GetCourseSignInInfo 获取课程的签到码和签到剩余时间
+func (c *CourseService) GetCourseSignInInfo(ctx context.Context, token string, courseSignInID string) (string, int, error){
+	if token == "" {
+		return "", 0, ErrTokenEmpty
+	}
+	if courseSignInID == "" {
+		return "", 0, ErrCourseIDEmpty
+	}
+
+	response, err := c.GetCourseSignInResponse(ctx, token, courseSignInID)
+	if err != nil {
+		return "", 0, err
+	}
+
+	return response.Data.CodeDistance, response.Data.RemainingTime, nil
 }
 
 type TaskInfo struct {
