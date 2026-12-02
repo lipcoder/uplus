@@ -1,7 +1,7 @@
 /data
 ujia-signer-by-crystal/
 .DS_Store
-/accounts.db
+*.db
 /logx
 /failed-responses/
 build/
