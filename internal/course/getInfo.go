@@ -245,6 +245,79 @@ func (c *CourseService) GetCourseInfo(
 	return courseResponse, nil
 }
 
+// CourseSignInResponse 对应最外层响应结构
+type CourseSignInResponse struct {
+	Code    int          `json:"code"`
+	Data    CourseSignIn `json:"data"`
+	Success bool         `json:"success"`
+	Tracer  string       `json:"tracer"`
+	Message string       `json:"message"`
+	Status  int          `json:"status"`
+}
+
+// CourseSignIn 对应 data 中的签到/课程活动详情
+type CourseSignIn struct {
+	CreateAt      int64  `json:"createAt"`
+	CreateBy      string `json:"createBy"`
+	ID            string `json:"id"`
+	CourseID      string `json:"courseId"`
+	Type          int    `json:"type"`
+	CodeDistance  string `json:"codeDistance"`
+	StartTime     int64  `json:"startTime"`
+	EndTime       int64  `json:"endTime"`
+	TimeLimit     int    `json:"timeLimit"`
+	End           int    `json:"end"`
+	StartYYYYMMDD string `json:"startYYYYMMDD"`
+	StartHHmm     string `json:"startHHmm"`
+	EndYYYYMMDD   string `json:"endYYYYMMDD"`
+	EndHHmm       string `json:"endHHmm"`
+	RemainingTime int    `json:"remainingTime"`
+	CourseName    string `json:"courseName"`
+}
+
+func (c *CourseService) GetCourseSignInResponse(ctx context.Context, token, courseSignInID string) (CourseSignInResponse, error) {
+	if token == "" {
+		return CourseSignInResponse{}, ErrTokenEmpty
+	}
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "clock_in", courseSignInID, "student")
+	if err != nil {
+		return CourseSignInResponse{}, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqUrl, nil)
+	if err != nil {
+		return CourseSignInResponse{}, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return CourseSignInResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return CourseSignInResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return CourseSignInResponse{}, err
+	}
+
+	var courseSignInResponse CourseSignInResponse
+	if err = json.Unmarshal(body, &courseSignInResponse); err != nil {
+		return CourseSignInResponse{}, err
+	}
+
+	return courseSignInResponse, nil
+}
+
 // HomeworkListResponse 对应最外层响应结构
 type HomeworkListResponse struct {
 	Code    int            `json:"code"`
