@@ -5,7 +5,6 @@ go 1.26.5
 require (
 	github.com/glebarez/sqlite v1.11.0
 	gorm.io/gorm v1.31.2
-	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -22,4 +21,5 @@ require (
 	modernc.org/libc v1.82.14 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.1 // indirect
+	modernc.org/sqlite v1.64.0 // indirect
 )
