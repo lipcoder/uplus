@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // GetUID 获取用户的 UID
@@ -105,6 +106,8 @@ func (c *CourseService) GetCourseSignInInfo(ctx context.Context, token string, c
 type TaskInfo struct {
 	NeedInfo
 	HomeworkID string
+	SubStatus  int  // 0 未提交，1 已提交待批阅，3 已批改
+	Status     bool // 当前能否提交
 }
 
 // GetHomeworkID 获取课程的作业 ID
@@ -129,10 +132,25 @@ func (c *CourseService) GetHomeworkID(ctx context.Context, token string, NeedInf
 			if homework.HomeworkID == "" {
 				return nil, fmt.Errorf("课程 %s 的班级 %s 的作业 ID 为空", needInfo.CourseID, needInfo.TeachClassID)
 			}
-			taskInfos = append(taskInfos, TaskInfo{
+			taskInfo := TaskInfo{
 				NeedInfo:   needInfo,
 				HomeworkID: homework.HomeworkID,
-			})
+				SubStatus:  homework.DelaySubmit,
+				Status:     false, // 默认不允许提交，后续根据截止时间和延时提交判断
+			}
+			if homework.EndTime == 0 {
+				taskInfo.Status = true // 没有截止时间的作业，平台允许提交
+			}
+			if homework.DelaySubmit == 1 {
+				if homework.DelaySubmitExtendedTime <= 0 {
+					taskInfo.Status = true // 开启延时提交且不限时长的作业，平台允许提交
+				} else if time.Now().UnixMilli() < homework.EndTime+int64(homework.DelaySubmitExtendedTime) {
+					taskInfo.Status = true // 开启延时提交且未超过截止时间的作业，平台允许提交
+				}
+			} else if time.Now().UnixMilli() < homework.EndTime {
+				taskInfo.Status = true // 未开启延时提交且未超过截止时间的作业，平台允许提交
+			}
+			taskInfos = append(taskInfos, taskInfo)
 		}
 	}
 
@@ -242,18 +260,15 @@ func (c *CourseService) FinishHomework(ctx context.Context, token string, AItoke
 	}
 
 	for _, questionInfo := range QuestionInfos {
-		if questionInfo.IsAnswer == 0 {
-			AIanswer, err := c.AskAI(ctx, AItoken, questionInfo.TitleText, questionInfo.Options)
-			if err != nil {
-				return err
-			}
-			answer, err := ParseAIAnswer(AIanswer, questionInfo.QsnType, questionInfo.Options)
-			if err != nil {
-				return err
-			}
-			if err := c.PutAnswer(ctx, token, questionInfo.QuestionID, answer); err != nil {
-				return err
-			}
+		if questionInfo.IsAnswer != 0 {
+			continue
+		}
+		answer, err := c.askAndParse(ctx, AItoken, questionInfo.TitleText, questionInfo.Options, questionInfo.QsnType)
+		if err != nil {
+			return err
+		}
+		if err := c.PutAnswer(ctx, token, questionInfo.QuestionID, answer); err != nil {
+			return err
 		}
 	}
 	return nil
