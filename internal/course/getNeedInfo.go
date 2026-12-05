@@ -25,6 +25,7 @@ func (c *CourseService) GetUID(ctx context.Context, token string) (string, error
 }
 
 type NeedInfo struct {
+	Name         string
 	CourseID     string
 	TeachClassID string
 }
@@ -53,6 +54,7 @@ func (c *CourseService) GetTIDCID(ctx context.Context, token string) ([]NeedInfo
 			return nil, ErrTeachClassIDEmpty
 		}
 		needInfos = append(needInfos, NeedInfo{
+			Name:         course.Name,
 			CourseID:     course.ID,
 			TeachClassID: course.TeachClasses[0].ID,
 		})
@@ -84,7 +86,7 @@ func (c *CourseService) GetCourseSignInStatusAndID(ctx context.Context, token st
 }
 
 // GetCourseSignInInfo 获取课程的签到码和签到剩余时间
-func (c *CourseService) GetCourseSignInInfo(ctx context.Context, token string, courseSignInID string) (string, int, error){
+func (c *CourseService) GetCourseSignInInfo(ctx context.Context, token string, courseSignInID string) (string, int, error) {
 	if token == "" {
 		return "", 0, ErrTokenEmpty
 	}
