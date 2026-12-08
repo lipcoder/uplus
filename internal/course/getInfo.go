@@ -8,17 +8,19 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 )
 
 var (
 	ErrTokenEmpty         = errors.New("token 为空")
 	ErrTokenExpired       = errors.New("token 过期")
+	ErrUserIDEmpty        = errors.New("userID 为空")
 	ErrCourseIDEmpty      = errors.New("courseID 为空")
 	ErrTeachClassIDEmpty  = errors.New("teachClassID 为空")
-	ErrUserIDEmpty        = errors.New("userID 为空")
-	ErrHomeworkIDEmpty    = errors.New("homeworkId is empty")
-	ErrQuestionIDEmpty    = errors.New("questionId is empty")
-	ErrUnsupportedQsnType = errors.New("不被支持的 qsnType")
+	ErrHomeworkIDEmpty    = errors.New("homeworkId 为空")
+	ErrQuestionIDEmpty    = errors.New("questionId 为空")
+	ErrUnsupportedQsnType = errors.New("不被支持的问题类型")
+	ErrFileIDEmpty        = errors.New("fileID 为空")
 )
 
 type CourseService struct {
@@ -1078,4 +1080,95 @@ func (c *CourseService) GetQuestionDetail(
 	}
 
 	return nil, ErrUnsupportedQsnType
+}
+
+type ExperimentReportResponse struct {
+	Code    int    `json:"code"`
+	Data    string `json:"data"`
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Status  int    `json:"status"`
+}
+
+// DownloadExperimentReport 下载实验报告文件并写入 path，返回写入字节数
+// 
+// 注意：path 必须是完整的文件路径，包括文件名和扩展名，例如 "/path/to/report.pdf"
+func (c *CourseService) DownloadExperimentReport(
+	ctx context.Context,
+	token string,
+	fileID string,
+	path string,
+) (int64, error) {
+	if token == "" {
+		return 0, ErrTokenEmpty
+	}
+	if fileID == "" {
+		return 0, ErrFileIDEmpty
+	}
+
+	reqUrl, err := url.JoinPath(c.basicUrl, "api", "attachment", "attachments", fileID, "download", "new")
+	if err != nil {
+		return 0, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqUrl, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+
+	jsonResp, err := c.client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer jsonResp.Body.Close()
+
+	body, err := io.ReadAll(jsonResp.Body)
+	if err != nil {
+		return 0, err
+	}
+
+	var experimentReportResponse ExperimentReportResponse
+	if err = json.Unmarshal(body, &experimentReportResponse); err != nil {
+		return 0, err
+	}
+
+	if experimentReportResponse.Code != 2000000 {
+		return 0, fmt.Errorf("failed to get download URL: code=%d, message=%s",
+			experimentReportResponse.Code, experimentReportResponse.Message)
+	}
+
+	downloadURL := experimentReportResponse.Data
+	if downloadURL == "" {
+		return 0, errors.New("download URL is empty")
+	}
+
+	fileReq, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return 0, err
+	}
+
+	fileResp, err := c.client.Do(fileReq)
+	if err != nil {
+		return 0, err
+	}
+	defer fileResp.Body.Close()
+
+	if fileResp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("failed to download file: status=%d", fileResp.StatusCode)
+	}
+
+	file, err := os.Create(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+
+	written, err := io.Copy(file, fileResp.Body)
+	if err != nil {
+		return written, err
+	}
+
+	return written, nil
 }
