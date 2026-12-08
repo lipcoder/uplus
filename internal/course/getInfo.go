@@ -1091,7 +1091,7 @@ type ExperimentReportResponse struct {
 }
 
 // DownloadExperimentReport 下载实验报告文件并写入 path，返回写入字节数
-// 
+//
 // 注意：path 必须是完整的文件路径，包括文件名和扩展名，例如 "/path/to/report.pdf"
 func (c *CourseService) DownloadExperimentReport(
 	ctx context.Context,
