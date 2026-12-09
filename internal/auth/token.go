@@ -1,4 +1,4 @@
-package refresh
+package auth
 
 import (
 	"context"
@@ -8,23 +8,11 @@ import (
 	"net/url"
 )
 
-type RefreshService struct {
-	client   *http.Client
-	basicUrl string
-}
-
-func NewCheckService(client *http.Client, basicUrl string) *RefreshService {
-	return &RefreshService{
-		client:   client,
-		basicUrl: basicUrl,
-	}
-}
-
-func (cs *RefreshService) RefreshToken(ctx context.Context, token string) (string, string, bool, error) {
+func (s *AuthService) RefreshToken(ctx context.Context, token string) (string, string, bool, error) {
 	if token == "" {
 		return "", "", false, nil
 	}
-	reqUrl, err := url.JoinPath(cs.basicUrl, "check")
+	reqUrl, err := url.JoinPath(s.basicUrl, "check")
 	if err != nil {
 		return "", "", false, err
 	}
@@ -43,7 +31,7 @@ func (cs *RefreshService) RefreshToken(ctx context.Context, token string) (strin
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 	req.Header.Set("X-Access-Token", token)
 
-	resp, err := cs.client.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		return "", "", false, err
 	}

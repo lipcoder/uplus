@@ -30,7 +30,7 @@ func (s *AuthService) AuthWithPassword(
 	ctx context.Context,
 	phone string,
 	password string,
-) (string,string, error) {
+) (string, string, error) {
 	publicKey, err := s.getPublicKeyByPassword(ctx, s.basicUrl)
 	if err != nil || publicKey == "" {
 		return "", "", fmt.Errorf("获取公钥失败: %w", err)
