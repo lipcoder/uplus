@@ -13,35 +13,47 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lipcoder/uplus/internal/database"
+	"github.com/lipcoder/uplus/server"
 )
 
 //go:embed index.html
 var indexHTML string
 
-type accountView struct {
-	ID                  string `json:"id"`
-	MaskedPhone         string `json:"maskedPhone"`
-	Enabled             bool   `json:"enabled"`
-	SignInStartSeconds  int    `json:"signInStartSeconds"`
-	PollIntervalSeconds int    `json:"pollIntervalSeconds"`
-	accountStatus
+// PersonView 是返回给前端的账号视图，手机号在这里脱敏。
+type PersonView struct {
+	ID              uint                  `json:"id"`
+	MaskedPhone     string                `json:"maskedPhone"`
+	SignInEnabled   bool                  `json:"signInEnabled"`
+	HomeworkEnabled bool                  `json:"homeworkEnabled"`
+	Time            int                   `json:"time"`
+	LastTime        *time.Time            `json:"lastTime"`
+	SignIn          server.SignInStatus   `json:"signIn"`
+	Homework        server.HomeworkStatus `json:"homework"`
 }
 
-func Run(ctx context.Context, store *database.Store, logger *slog.Logger, addr string) error {
+type api struct {
+	server *server.Server
+	logger *slog.Logger
+}
+
+// Run 启动 HTTP 服务；业务全部由 server 完成，这里只负责接口与页面。
+func Run(ctx context.Context, srv *server.Server, logger *slog.Logger, addr string) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	workerCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	m := newManager(workerCtx, store, logger)
-	if err := m.start(); err != nil {
-		return err
+
+	a := &api{server: srv, logger: logger}
+	httpServer := &http.Server{
+		Addr:              addr,
+		Handler:           a.handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
-	defer m.close()
-	server := &http.Server{Addr: addr, Handler: m.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+
 	stopped := make(chan struct{})
 	defer close(stopped)
 	go func() {
@@ -52,17 +64,31 @@ func Run(ctx context.Context, store *database.Store, logger *slog.Logger, addr s
 		}
 		shutdownCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		if err := server.Shutdown(shutdownCtx); err != nil {
+		if err := httpServer.Shutdown(shutdownCtx); err != nil {
 			logger.Error("关闭 Web 服务失败", "error", err)
 		}
 	}()
+
 	logger.Info("Web 管理已启动", "url", "http://"+listener.Addr().String())
-	err = server.Serve(listener)
-	cancel()
+	err = httpServer.Serve(listener)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+func (a *api) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, indexHTML)
+	})
+	mux.HandleFunc("GET /api/accounts", a.list)
+	mux.HandleFunc("POST /api/accounts", a.add)
+	mux.HandleFunc("PATCH /api/accounts/{id}", a.settings)
+	mux.HandleFunc("DELETE /api/accounts/{id}", a.remove)
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 func jsonResponse(w http.ResponseWriter, status int, value any) {
@@ -71,6 +97,7 @@ func jsonResponse(w http.ResponseWriter, status int, value any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
+
 func fail(w http.ResponseWriter, status int, message string) {
 	jsonResponse(w, status, map[string]string{"error": message})
 }
@@ -94,19 +121,6 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-func (m *manager) handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = io.WriteString(w, indexHTML)
-	})
-	mux.HandleFunc("GET /api/accounts", m.list)
-	mux.HandleFunc("POST /api/accounts", m.add)
-	mux.HandleFunc("PATCH /api/accounts/{id}", m.settings)
-	return http.NewCrossOriginProtection().Handler(mux)
-}
-
 func maskedPhone(phone string) string {
 	chars := []rune(phone)
 	if len(chars) <= 7 {
@@ -115,38 +129,44 @@ func maskedPhone(phone string) string {
 	return string(chars[:3]) + "**" + string(chars[len(chars)-4:])
 }
 
-func (m *manager) list(w http.ResponseWriter, r *http.Request) {
-	accounts, err := m.store.LoadManagedAccounts(r.Context())
-	if err != nil {
-		m.logger.Error("加载账号失败", "error", err)
-		fail(w, 500, "加载账号失败")
-		return
-	}
-	views := make([]accountView, 0, len(accounts))
-	now := time.Now()
-	m.statusMu.RLock()
-	for _, a := range accounts {
-		s, ok := m.statuses[a.Phone]
-		if !ok {
-			s.Status = "已关闭"
-		}
-		if !now.Before(s.codeVisibleUntil) {
-			s.SignInCode = ""
-		}
-		masked := maskedPhone(a.Phone)
-		// 状态错误中也可能带有手机号，响应前统一去除完整号码。
-		s.Status = strings.ReplaceAll(s.Status, a.Phone, masked)
-		views = append(views, accountView{
-			ID: strconv.FormatInt(a.ID, 10), MaskedPhone: masked,
-			Enabled: a.Enabled, SignInStartSeconds: a.SignInStartSeconds,
-			PollIntervalSeconds: a.PollIntervalSeconds, accountStatus: s,
-		})
-	}
-	m.statusMu.RUnlock()
-	jsonResponse(w, 200, views)
+// logAction 记录操作者通过接口完成的动作，直接输出到日志，不落库。
+func (a *api) logAction(r *http.Request, action string, attrs ...any) {
+	args := []any{"action", action, "remote", remoteIP(r)}
+	args = append(args, attrs...)
+	a.logger.Info("操作记录", args...)
 }
 
-func (m *manager) add(w http.ResponseWriter, r *http.Request) {
+// remoteIP 取操作者的来源 IP，不信任代理头。
+func remoteIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (a *api) list(w http.ResponseWriter, r *http.Request) {
+	people := a.server.People()
+	views := make([]PersonView, 0, len(people))
+	for _, p := range people {
+		masked := maskedPhone(p.Phone)
+		p.SignIn.Status = strings.ReplaceAll(p.SignIn.Status, p.Phone, masked)
+		p.Homework.Status = strings.ReplaceAll(p.Homework.Status, p.Phone, masked)
+		views = append(views, PersonView{
+			ID:              p.ID,
+			MaskedPhone:     masked,
+			SignInEnabled:   p.SignInEnabled,
+			HomeworkEnabled: p.HomeworkEnabled,
+			Time:            p.Time,
+			LastTime:        p.LastTime,
+			SignIn:          p.SignIn,
+			Homework:        p.Homework,
+		})
+	}
+	jsonResponse(w, http.StatusOK, views)
+}
+
+func (a *api) add(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Phone    string `json:"phone"`
 		Password string `json:"password"`
@@ -154,102 +174,71 @@ func (m *manager) add(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	input.Phone = strings.TrimSpace(input.Phone)
-	if input.Phone == "" || input.Password == "" {
-		fail(w, 400, "手机号和密码不能为空")
+	if strings.TrimSpace(input.Phone) == "" || input.Password == "" {
+		fail(w, http.StatusBadRequest, "手机号和密码不能为空")
 		return
 	}
-	token, err := m.auth.AuthWithPassword(r.Context(), input.Phone, input.Password)
-	if err != nil || token == "" {
-		fail(w, 400, "认证失败，请检查手机号和密码后重试")
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err := m.store.SaveAccount(r.Context(), input.Phone, input.Password, token); err != nil {
-		fail(w, 500, "保存账号失败")
-		return
-	}
-	accounts, err := m.store.LoadManagedAccounts(r.Context())
+	view, err := a.server.AddPerson(r.Context(), input.Phone, input.Password)
 	if err != nil {
-		fail(w, 500, "读取账号失败")
+		a.logger.Error("添加账号失败", "error", err)
+		fail(w, http.StatusBadRequest, "认证失败，请检查手机号和密码后重试")
 		return
 	}
-	for _, a := range accounts {
-		if a.Phone == input.Phone {
-			m.replace(a)
-			break
-		}
-	}
-	jsonResponse(w, 200, map[string]string{"message": "账号已保存"})
+	a.logAction(r, "添加账号", "id", view.ID, "phone", maskedPhone(view.Phone))
+	jsonResponse(w, http.StatusOK, map[string]string{"message": "账号已保存"})
 }
 
-func (m *manager) settings(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
-		fail(w, 404, "账号不存在")
+func (a *api) settings(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || id == 0 {
+		fail(w, http.StatusNotFound, "账号不存在")
 		return
 	}
 	var input struct {
-		Enabled             *bool `json:"enabled"`
-		SignInStartSeconds  *int  `json:"signInStartSeconds"`
-		PollIntervalSeconds *int  `json:"pollIntervalSeconds"`
+		SignInEnabled   *bool `json:"signInEnabled"`
+		HomeworkEnabled *bool `json:"homeworkEnabled"`
+		Time            *int  `json:"time"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	if input.Enabled == nil && input.SignInStartSeconds == nil && input.PollIntervalSeconds == nil {
-		fail(w, 400, "请提供要修改的账号设置")
-		return
-	}
-	if input.SignInStartSeconds != nil && (*input.SignInStartSeconds < 10 || *input.SignInStartSeconds > 86400) {
-		fail(w, 400, "签到开始秒数必须是 10 到 86400 之间的整数")
-		return
-	}
-	if input.PollIntervalSeconds != nil && (*input.PollIntervalSeconds < 2 || *input.PollIntervalSeconds > 86400) {
-		fail(w, 400, "查询间隔必须是 2 到 86400 之间的整数秒")
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	accounts, err := m.store.LoadManagedAccounts(r.Context())
-	if err != nil {
-		fail(w, 500, "读取账号失败")
-		return
-	}
-	for _, a := range accounts {
-		if a.ID != id {
-			continue
-		}
-		previous := a
-		if input.Enabled != nil {
-			a.Enabled = *input.Enabled
-		}
-		if input.SignInStartSeconds != nil {
-			a.SignInStartSeconds = *input.SignInStartSeconds
-		}
-		if input.PollIntervalSeconds != nil {
-			a.PollIntervalSeconds = *input.PollIntervalSeconds
-		}
-		if a.SignInStartSeconds < 10 || a.SignInStartSeconds > 86400 {
-			fail(w, 400, "签到开始秒数必须是 10 到 86400 之间的整数")
+	if err := a.server.UpdateSettings(r.Context(), uint(id), input.SignInEnabled, input.HomeworkEnabled, input.Time); err != nil {
+		if errors.Is(err, server.ErrNotFound) {
+			fail(w, http.StatusNotFound, "账号不存在")
 			return
 		}
-		if a.PollIntervalSeconds < 2 || a.PollIntervalSeconds > 86400 {
-			fail(w, 400, "查询间隔必须是 2 到 86400 之间的整数秒")
-			return
-		}
-		if err := m.store.SaveSettings(r.Context(), a.Phone, a.Enabled, a.SignInStartSeconds, a.PollIntervalSeconds); err != nil {
-			fail(w, 500, "保存设置失败")
-			return
-		}
-		if a.Enabled != previous.Enabled || a.SignInStartSeconds != previous.SignInStartSeconds {
-			m.replace(a)
-		} else if j, ok := m.jobs[a.Phone]; ok {
-			j.polling.setPollInterval(time.Duration(a.PollIntervalSeconds) * time.Second)
-		}
-		jsonResponse(w, 200, map[string]string{"message": "设置已保存"})
+		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	fail(w, 404, "账号不存在")
+	attrs := []any{"id", uint(id)}
+	if input.SignInEnabled != nil {
+		attrs = append(attrs, "signInEnabled", *input.SignInEnabled)
+	}
+	if input.HomeworkEnabled != nil {
+		attrs = append(attrs, "homeworkEnabled", *input.HomeworkEnabled)
+	}
+	if input.Time != nil {
+		attrs = append(attrs, "time", *input.Time)
+	}
+	a.logAction(r, "修改设置", attrs...)
+	jsonResponse(w, http.StatusOK, map[string]string{"message": "设置已保存"})
+}
+
+func (a *api) remove(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || id == 0 {
+		fail(w, http.StatusNotFound, "账号不存在")
+		return
+	}
+	if err := a.server.DeletePerson(r.Context(), uint(id)); err != nil {
+		if errors.Is(err, server.ErrNotFound) {
+			fail(w, http.StatusNotFound, "账号不存在")
+			return
+		}
+		a.logger.Error("删除账号失败", "error", err)
+		fail(w, http.StatusInternalServerError, "删除账号失败")
+		return
+	}
+	a.logAction(r, "删除账号", "id", uint(id))
+	jsonResponse(w, http.StatusOK, map[string]string{"message": "账号已删除"})
 }
