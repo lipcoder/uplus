@@ -17,21 +17,21 @@ var (
 )
 
 // GetUID 获取用户的 UID
-func (c *CourseService) GetUID(ctx context.Context, token string) (string, error) {
+func (c *CourseService) GetUID(ctx context.Context, token string) (string, string, error) {
 	if token == "" {
-		return "", ErrTokenEmpty
+		return "", "", ErrTokenEmpty
 	}
 
 	response, err := c.GetStudentInfo(ctx, token)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	if response.Data.Identity.UserID == "" {
-		return "", ErrUserIDEmpty
+		return "", "", ErrUserIDEmpty
 	}
 
-	return response.Data.Identity.UserID, nil
+	return response.Data.Identity.UserID, response.Data.Identity.Username, nil
 }
 
 // NeedInfo 结构体用于存储课程的必要信息，包括课程名称、课程 ID 和班级 ID
