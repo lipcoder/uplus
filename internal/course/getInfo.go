@@ -9,18 +9,20 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 )
 
 var (
-	ErrTokenEmpty         = errors.New("token 为空")
-	ErrTokenExpired       = errors.New("token 过期")
-	ErrUserIDEmpty        = errors.New("userID 为空")
-	ErrCourseIDEmpty      = errors.New("courseID 为空")
-	ErrTeachClassIDEmpty  = errors.New("teachClassID 为空")
-	ErrHomeworkIDEmpty    = errors.New("homeworkId 为空")
-	ErrQuestionIDEmpty    = errors.New("questionId 为空")
-	ErrUnsupportedQsnType = errors.New("不被支持的问题类型")
-	ErrFileIDEmpty        = errors.New("fileID 为空")
+	ErrTokenEmpty             = errors.New("token 为空")
+	ErrTokenExpired           = errors.New("token 过期")
+	ErrUserIDEmpty            = errors.New("userID 为空")
+	ErrCourseIDEmpty          = errors.New("courseID 为空")
+	ErrTeachClassIDEmpty      = errors.New("teachClassID 为空")
+	ErrHomeworkIDEmpty        = errors.New("homeworkId 为空")
+	ErrHomeworkPublishIDEmpty = errors.New("homeworkPublishId 为空")
+	ErrQuestionIDEmpty        = errors.New("questionId 为空")
+	ErrUnsupportedQsnType     = errors.New("不被支持的问题类型")
+	ErrFileIDEmpty            = errors.New("fileID 为空")
 )
 
 type CourseService struct {
@@ -243,6 +245,9 @@ func (c *CourseService) GetCourseInfo(
 	if err = json.Unmarshal(body, &courseResponse); err != nil {
 		return CourseResponse{}, err
 	}
+	if !courseResponse.Success || courseResponse.Status != http.StatusOK {
+		return CourseResponse{}, fmt.Errorf("查询课程失败: %s", courseResponse.Message)
+	}
 
 	return courseResponse, nil
 }
@@ -347,8 +352,8 @@ type HomeworkItem struct {
 	Creator                     string      `json:"creator"`
 	CreatorID                   string      `json:"creatorId"`
 	CreateTime                  int64       `json:"createTime"`
-	DelaySubmit                 int         `json:"delaySubmit"`
-	DelaySubmitExtendedTime     int         `json:"delaySubmitExtendedTime"`
+	DelaySubmit                 int         `json:"delaySubmit"`             // 1 表示允许补交
+	DelaySubmitExtendedTime     int         `json:"delaySubmitExtendedTime"` // 补交延长时长（毫秒），0 表示不限
 	MultipleAnswerScoreStrategy int         `json:"multipleAnswerScoreStrategy"`
 	OptionDisordered            int         `json:"optionDisordered"`
 	QuestionDisordered          int         `json:"questionDisordered"`
@@ -372,7 +377,7 @@ type HomeworkDTO struct {
 	QuestionCount       int           `json:"questionCount"`
 	HomeworkQuestionBOs []interface{} `json:"homeworkQuestionBOs"`
 	Status              int           `json:"status"`
-	SubStatus           int           `json:"subStatus"`
+	SubStatus           int           `json:"subStatus"` // 0 未提交，1 已提交待批阅，3 已批改
 	UserScore           float64       `json:"userScore"`
 	ShowAnswer          int           `json:"showAnswer"`
 	ShowScore           int           `json:"showScore"`
@@ -431,8 +436,78 @@ func (c *CourseService) GetTaskInfo(
 	if err = json.Unmarshal(body, &homeworkListResponse); err != nil {
 		return HomeworkListResponse{}, err
 	}
+	if !homeworkListResponse.Success || homeworkListResponse.Status != http.StatusOK {
+		return HomeworkListResponse{}, fmt.Errorf("查询作业列表失败: %s", homeworkListResponse.Message)
+	}
 
 	return homeworkListResponse, nil
+}
+
+// HomeworkSubmitResponse 对应交卷接口的响应
+type HomeworkSubmitResponse struct {
+	Code    int    `json:"code"`
+	Success bool   `json:"success"`
+	Tracer  string `json:"tracer"`
+	Message string `json:"message"`
+	Status  int    `json:"status"`
+}
+
+// Submithomework 为提交作业函数
+func (c *CourseService) SubmitHomework(
+	ctx context.Context,
+	token string,
+	homeworkPublishID string,
+) error {
+	if token == "" {
+		return ErrTokenEmpty
+	}
+	if homeworkPublishID == "" {
+		return ErrHomeworkPublishIDEmpty
+	}
+
+	reqURL, err := url.JoinPath(c.basicUrl, "api", "course", "hwAnswerSheets")
+	if err != nil {
+		return err
+	}
+	reqURL += "?homeworkPublishId=" + url.QueryEscape(homeworkPublishID)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	var result HomeworkSubmitResponse
+	if err := json.Unmarshal(body, &result); err == nil && result.Code != 0 {
+		switch {
+		case result.Code == 2000000:
+			return nil
+		case result.Code == 4010000 || result.Code == 4000203:
+			return fmt.Errorf("%w: %s", ErrTokenExpired, result.Message)
+		case strings.Contains(result.Message, "已提交") || strings.Contains(result.Message, "撤回"):
+			return fmt.Errorf("%w: %s", ErrHomeworkSubmitted, result.Message)
+		default:
+			return fmt.Errorf("交卷失败: code=%d %s", result.Code, result.Message)
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("交卷失败: status=%d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return fmt.Errorf("交卷失败: 无法解析响应 %s", strings.TrimSpace(string(body)))
 }
 
 // ExperimentReportPageResponse 对应最外层响应结构
@@ -852,6 +927,9 @@ func (c *CourseService) GetHomeworkQuestions(
 	if err = json.Unmarshal(body, &homeworkQuestionListResponse); err != nil {
 		return HomeworkQuestionListResponse{}, err
 	}
+	if !homeworkQuestionListResponse.Success || homeworkQuestionListResponse.Status != http.StatusOK {
+		return HomeworkQuestionListResponse{}, fmt.Errorf("查询作业题目失败: %s", homeworkQuestionListResponse.Message)
+	}
 
 	return homeworkQuestionListResponse, nil
 }
@@ -1040,6 +1118,12 @@ func (c *CourseService) GetQuestionDetail(
 	var questionDetailResponse QuestionDetailResponse
 	if err = json.Unmarshal(body, &questionDetailResponse); err != nil {
 		return nil, err
+	}
+	if !questionDetailResponse.Success || questionDetailResponse.Status != http.StatusOK {
+		return nil, fmt.Errorf("查询题目详情失败: %s", questionDetailResponse.Message)
+	}
+	if len(questionDetailResponse.Data) == 0 || string(questionDetailResponse.Data) == "null" {
+		return nil, fmt.Errorf("题目 %s 详情为空", questionID)
 	}
 
 	switch qsnType {
