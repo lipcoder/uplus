@@ -681,6 +681,9 @@ func (c *CourseService) GetExperimentInfo(
 	if err = json.Unmarshal(body, &experimentReportPageResponse); err != nil {
 		return ExperimentReportPageResponse{}, err
 	}
+	if !experimentReportPageResponse.Success || experimentReportPageResponse.Status != http.StatusOK {
+		return ExperimentReportPageResponse{}, fmt.Errorf("查询实验信息失败: %s", experimentReportPageResponse.Message)
+	}
 
 	return experimentReportPageResponse, nil
 }
@@ -843,6 +846,9 @@ func (c *CourseService) GetAllExperimentInfo(
 	var experimentReportPageResponse ExperimentReportPageResponse
 	if err = json.Unmarshal(body, &experimentReportPageResponse); err != nil {
 		return ExperimentReportPageResponse{}, err
+	}
+	if !experimentReportPageResponse.Success || experimentReportPageResponse.Status != http.StatusOK {
+		return ExperimentReportPageResponse{}, fmt.Errorf("查询实验信息失败: %s", experimentReportPageResponse.Message)
 	}
 
 	return experimentReportPageResponse, nil

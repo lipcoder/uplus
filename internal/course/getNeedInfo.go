@@ -34,6 +34,36 @@ func (c *CourseService) GetUID(ctx context.Context, token string) (string, strin
 	return response.Data.Identity.UserID, response.Data.Identity.Username, nil
 }
 
+// GetOtherUIDByGetAllExperimentInfo 收集一个教学班所有实验报告里的学生 UID
+func (c *CourseService) GetOtherUIDByGetAllExperimentInfo(ctx context.Context, token string, teachClassID string) ([]string, error) {
+	if token == "" {
+		return nil, ErrTokenEmpty
+	}
+	if teachClassID == "" {
+		return nil, ErrTeachClassIDEmpty
+	}
+	response, err := c.GetAllExperimentInfo(ctx, token, teachClassID)
+	if err != nil {
+		return nil, err
+	}
+	if len(response.Data.Rows) == 0 {
+		return nil, ErrExperimentEmpty
+	}
+
+	seen := make(map[string]bool)
+	UIDs := make([]string, 0)
+	for _, row := range response.Data.Rows {
+		for _, report := range row.ExperimentReports {
+			if report.UserID == "" || seen[report.UserID] {
+				continue
+			}
+			seen[report.UserID] = true
+			UIDs = append(UIDs, report.UserID)
+		}
+	}
+	return UIDs, nil
+}
+
 // NeedInfo 是一门课程的基础信息，一个 NeedInfo 对应一个科目
 type NeedInfo struct {
 	Name         string
