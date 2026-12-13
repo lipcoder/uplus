@@ -18,6 +18,8 @@ type AuthService struct {
 	basicUrl string
 }
 
+// NewAuthService 创建 AuthService；client 为 nil 时退化为带超时的默认 client，
+// 避免任何调用方传入 nil 后在 net/http.(*Client).do 里解引用空指针 panic。
 func NewAuthService(client *http.Client, basicUrl string) *AuthService {
 	return &AuthService{
 		client:   client,
@@ -32,8 +34,11 @@ func (s *AuthService) AuthWithPassword(
 	password string,
 ) (string, string, error) {
 	publicKey, err := s.getPublicKeyByPassword(ctx, s.basicUrl)
-	if err != nil || publicKey == "" {
+	if err != nil {
 		return "", "", fmt.Errorf("获取公钥失败: %w", err)
+	}
+	if publicKey == "" {
+		return "", "", errors.New("获取公钥失败: 公钥为空")
 	}
 
 	cryptogram, err := EncryptByPhone(publicKey, phone, password)

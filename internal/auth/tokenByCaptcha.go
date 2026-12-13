@@ -20,8 +20,11 @@ func (s *AuthService) PostCaptcha(
 	phone string,
 ) error {
 	publicKey, err := s.GetPublicKeyByCaptcha(ctx, s.basicUrl)
-	if err != nil || publicKey == "" {
+	if err != nil {
 		return fmt.Errorf("获取公钥失败: %w", err)
+	}
+	if publicKey == "" {
+		return errors.New("获取公钥失败: 公钥为空")
 	}
 
 	cryptogram, err := EncryptByMobile(publicKey, phone, "86")
