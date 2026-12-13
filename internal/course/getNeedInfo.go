@@ -34,7 +34,7 @@ func (c *CourseService) GetUID(ctx context.Context, token string) (string, strin
 	return response.Data.Identity.UserID, response.Data.Identity.Username, nil
 }
 
-// NeedInfo 结构体用于存储课程的必要信息，包括课程名称、课程 ID 和班级 ID
+// NeedInfo 是一门课程的基础信息，一个 NeedInfo 对应一个科目
 type NeedInfo struct {
 	Name         string
 	CourseID     string
@@ -56,19 +56,16 @@ func (c *CourseService) GetTIDCID(ctx context.Context, token string) ([]NeedInfo
 		return nil, fmt.Errorf("%w,%w", ErrCourseIDEmpty, ErrTeachClassIDEmpty)
 	}
 
-	var needInfos []NeedInfo
+	needInfos := make([]NeedInfo, 0, len(response.Data))
 	for _, course := range response.Data {
 		if course.ID == "" {
 			return nil, ErrCourseIDEmpty
 		}
-		if course.TeachClasses[0].ID == "" {
-			return nil, ErrTeachClassIDEmpty
+		info := NeedInfo{Name: course.Name, CourseID: course.ID}
+		if len(course.TeachClasses) > 0 {
+			info.TeachClassID = course.TeachClasses[0].ID
 		}
-		needInfos = append(needInfos, NeedInfo{
-			Name:         course.Name,
-			CourseID:     course.ID,
-			TeachClassID: course.TeachClasses[0].ID,
-		})
+		needInfos = append(needInfos, info)
 	}
 	return needInfos, nil
 }
@@ -116,53 +113,48 @@ func (c *CourseService) GetCourseSignInInfo(ctx context.Context, token string, c
 // TaskInfo 结构体用于存储课程的作业信息，包括课程的必要信息、作业 ID、提交状态和当前能否提交的状态
 type TaskInfo struct {
 	NeedInfo
-	HomeworkID string
-	SubStatus  int  // 0 未提交，1 已提交待批阅，3 已批改
-	Status     bool // 当前能否提交
+	HomeworkID        string // 作业 ID（homeworkDTO.id），用于拉题目
+	HomeworkPublishID string // 发布记录 ID（published.id），用于交卷
+	SubStatus         int    // 0 未提交，1 已提交待批阅，3 已批改
+	Status            bool   // 当前能否提交
 }
 
-// GetHomeworkID 获取课程的作业 ID
-func (c *CourseService) GetHomeworkID(ctx context.Context, token string, NeedInfos []NeedInfo) ([]TaskInfo, error) {
+// GetHomeworkID 获取一门课程下的作业列表
+func (c *CourseService) GetHomeworkID(ctx context.Context, token string, needInfo NeedInfo) ([]TaskInfo, error) {
 	if token == "" {
 		return nil, ErrTokenEmpty
 	}
-	if len(NeedInfos) == 0 {
-		return nil, errors.New("NeedInfos is empty")
+	if needInfo.CourseID == "" {
+		return nil, ErrCourseIDEmpty
 	}
 
-	var taskInfos []TaskInfo
-	for _, needInfo := range NeedInfos {
-		response, err := c.GetTaskInfo(ctx, token, needInfo.CourseID)
-		if err != nil {
-			return nil, err
+	nowMillis := time.Now().UnixMilli()
+	response, err := c.GetTaskInfo(ctx, token, needInfo.CourseID)
+	if err != nil {
+		return nil, err
+	}
+
+	taskInfos := make([]TaskInfo, 0, len(response.Data))
+	for _, homework := range response.Data {
+		if homework.HomeworkID == "" {
+			return nil, fmt.Errorf("课程 %s 的班级 %s 的作业 ID 为空", needInfo.CourseID, needInfo.TeachClassID)
 		}
-		if len(response.Data) == 0 {
-			return nil, fmt.Errorf("课程 %s 的班级 %s 没有作业", needInfo.CourseID, needInfo.TeachClassID)
+		if homework.ID == "" {
+			return nil, fmt.Errorf("课程 %s 的作业 %s 的发布 ID 为空", needInfo.CourseID, homework.HomeworkID)
 		}
-		for _, homework := range response.Data {
-			if homework.HomeworkID == "" {
-				return nil, fmt.Errorf("课程 %s 的班级 %s 的作业 ID 为空", needInfo.CourseID, needInfo.TeachClassID)
-			}
-			taskInfo := TaskInfo{
-				NeedInfo:   needInfo,
-				HomeworkID: homework.HomeworkID,
-				SubStatus:  homework.DelaySubmit,
-				Status:     false, // 默认不允许提交，后续根据截止时间和延时提交判断
-			}
-			if homework.EndTime == 0 {
-				taskInfo.Status = true // 没有截止时间的作业，平台允许提交
-			}
-			if homework.DelaySubmit == 1 {
-				if homework.DelaySubmitExtendedTime <= 0 {
-					taskInfo.Status = true // 开启延时提交且不限时长的作业，平台允许提交
-				} else if time.Now().UnixMilli() < homework.EndTime+int64(homework.DelaySubmitExtendedTime) {
-					taskInfo.Status = true // 开启延时提交且未超过截止时间的作业，平台允许提交
-				}
-			} else if time.Now().UnixMilli() < homework.EndTime {
-				taskInfo.Status = true // 未开启延时提交且未超过截止时间的作业，平台允许提交
-			}
-			taskInfos = append(taskInfos, taskInfo)
+		// 没有截止时间，或还没到截止时间；已截止的作业只有老师开启补交才允许提交
+		canSubmit := homework.EndTime == 0 || nowMillis < homework.EndTime
+		if !canSubmit && homework.DelaySubmit == 1 {
+			canSubmit = homework.DelaySubmitExtendedTime <= 0 ||
+				nowMillis < homework.EndTime+int64(homework.DelaySubmitExtendedTime)
 		}
+		taskInfos = append(taskInfos, TaskInfo{
+			NeedInfo:          needInfo,
+			HomeworkID:        homework.HomeworkID,
+			HomeworkPublishID: homework.ID,
+			SubStatus:         homework.HomeworkDTO.SubStatus,
+			Status:            canSubmit,
+		})
 	}
 
 	return taskInfos, nil
@@ -191,9 +183,7 @@ func (c *CourseService) GetQuestionIDAndStatus(ctx context.Context, token string
 		if err != nil {
 			return nil, err
 		}
-		if len(response.Data) == 0 {
-			return nil, fmt.Errorf("作业 %s 没有题目", homeworkInfo.HomeworkID)
-		}
+		// 没有题目的作业（例如占位作业）直接跳过，不算读取失败
 		for _, question := range response.Data {
 			if question.ID == "" {
 				return nil, fmt.Errorf("作业 %s 的题目 ID 为空", homeworkInfo.HomeworkID)
@@ -264,13 +254,19 @@ func (c *CourseService) GetQuestionInfo(ctx context.Context, token string, homew
 	return questionInfos, nil
 }
 
-// FinishHomework 遍历题目列表，调用 AI 接口获取答案并提交
-func (c *CourseService) FinishHomework(ctx context.Context, token string, AItoken string, QuestionInfos []QuestionInfo) error {
+// FinishHomework 答完未作答的题目后交卷
+func (c *CourseService) FinishHomework(
+	ctx context.Context,
+	token string,
+	AItoken string,
+	homeworkPublishID string,
+	QuestionInfos []QuestionInfo,
+) error {
 	if token == "" {
 		return ErrTokenEmpty
 	}
-	if len(QuestionInfos) == 0 {
-		return errors.New("QuestionInfos is empty")
+	if homeworkPublishID == "" {
+		return ErrHomeworkPublishIDEmpty
 	}
 
 	for _, questionInfo := range QuestionInfos {
@@ -285,7 +281,7 @@ func (c *CourseService) FinishHomework(ctx context.Context, token string, AItoke
 			return err
 		}
 	}
-	return nil
+	return c.SubmitHomework(ctx, token, homeworkPublishID)
 }
 
 type ExperimentFileInfo struct {
