@@ -14,7 +14,7 @@ import (
 	"github.com/lipcoder/uplus/web"
 )
 
-const defaultDatabasePath = "accounts.db"
+const defaultDatabasePath = "./data/accounts.db"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -45,16 +45,14 @@ func main() {
 	logger.Info("数据库连接成功")
 
 	// 后台任务：签到与做作业都由 server 管理，web 只负责外部接口
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	srv := server.New(ctx, store, logger, client, server.Config{
-		AIToken: os.Getenv("UPLUS_AI_TOKEN"),
+		AIToken: "****",
 	})
 	srv.Start()
 	defer srv.Stop()
-	if os.Getenv("UPLUS_AI_TOKEN") == "" {
-		logger.Warn("未配置 UPLUS_AI_TOKEN，做作业模块不会自动作答")
-	}
 
+	// Web 服务
 	addr := "0.0.0.0:8097"
 	if err := web.Run(ctx, srv, logger, addr); err != nil {
 		logger.Error("Web 服务启动失败", "error", err)

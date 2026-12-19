@@ -2,47 +2,139 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UPLUS · 签到管理</title>
+<title>UPLUS · 签到、作业与实验报告</title>
 <style>
 :root{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#172b29;background:#f4f6f5;font-synthesis:none}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #dfe7e3;padding:22px max(24px,calc((100vw - 1180px)/2));display:flex;align-items:center;justify-content:space-between}.brand{font-size:23px;font-weight:800;letter-spacing:2px}.brand span{color:#15856d}.live{font-size:13px;color:#59736a}.live:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#259a78;margin-right:8px}main{max-width:1228px;margin:auto;padding:42px 24px}h1{font-size:30px;margin:0 0 10px;letter-spacing:-1px}p{line-height:1.7;color:#60756d;font-size:14px}.heading{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:25px}.heading p{margin:0}.panel{border:1px solid #e0e7e3;border-radius:14px;background:white;overflow:hidden}.toolbar{padding:23px 24px;border-bottom:1px solid #e6ece8;display:flex;align-items:center;justify-content:space-between;gap:20px}.toolbar h2{font-size:17px;margin:0}.toolbar p{margin:7px 0 0;font-size:13px}button,input{font:inherit}button{cursor:pointer;border:1px solid #d4e0da;background:#fff;border-radius:7px;padding:9px 15px;color:#24483a;font-size:13px;font-weight:600}button:hover{background:#edf5f0}button:disabled{opacity:.55;cursor:wait}.primary{background:#167a61;border-color:#167a61;color:white}.primary:hover{background:#11644e}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th{background:#fafcfb;color:#718178;font-size:12px;font-weight:500;padding:15px 24px}td{padding:22px 24px;border-top:1px solid #edf1ee;font-size:14px}.phone{font-weight:650}.status{display:inline-block;background:#f1f4f2;padding:6px 10px;border-radius:6px;font-size:12px;color:#5b7266;max-width:270px;white-space:normal;line-height:1.5}.status.active{color:#087457;background:#e8f5ee}.sign-in-code{display:block;margin-top:8px;color:#087457;font-size:15px;font-weight:650;letter-spacing:1px}.countdown{display:block;font-size:12px;color:#6d8175;margin-top:6px}.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer}.switch input{appearance:none;width:36px;height:21px;background:#d5dfd9;border-radius:20px;position:relative;margin:0;cursor:pointer;transition:background .2s}.switch input:before{content:"";position:absolute;width:15px;height:15px;border-radius:50%;background:white;top:3px;left:3px;transition:transform .2s}.switch input:checked{background:#168363}.switch input:checked:before{transform:translateX(15px)}input:focus-visible,button:focus-visible{outline:3px solid #8fceb8;outline-offset:3px}.seconds{display:flex;align-items:center;gap:8px}.seconds input{width:82px;border:1px solid #d7e1dc;border-radius:6px;padding:8px;color:#24483a}.unit{font-size:12px;color:#7a8c80}.last{font-size:12px;color:#6d8175;white-space:normal}.empty{text-align:center;padding:64px 24px;color:#7c8e82;font-size:14px}.footnote{font-size:12px;margin:16px 2px}.notice{padding:12px 16px;border-radius:8px;margin:0 0 20px;background:#e9f4ed;color:#196341;font-size:14px}.notice.error{background:#fff0eb;color:#a33f29}[hidden]{display:none!important}dialog{border:1px solid #d7e2dc;border-radius:16px;padding:28px;width:min(440px,calc(100% - 32px));box-shadow:0 24px 80px #183d2926}dialog::backdrop{background:#122b2355}dialog h2{margin:0 0 8px;font-size:22px}dialog p{margin:0 0 22px}form>label{display:block;font-size:13px;margin:16px 0 6px}form>input{width:100%;padding:12px;border:1px solid #d5e0d9;border-radius:7px;font-size:14px}.actions{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}.form-error{color:#a33f29;font-size:13px;line-height:1.5;margin-top:14px}@media(max-width:700px){header{padding:18px 20px}main{padding:28px 16px}.heading{align-items:flex-start}.heading h1{font-size:25px}.toolbar{padding:20px}th,td{padding:16px}.live{font-size:11px}.heading p{max-width:220px}.toolbar p{max-width:230px}}
+</style>
+<style>
+.course-homework{padding:22px 24px;display:flex;flex-direction:column;gap:22px}
+.course-group h3{margin:0 0 10px;font-size:14px;font-weight:650;display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}
+.course-count{font-size:12px;font-weight:400;color:#718178}
+.course-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.course{display:inline-flex;align-items:center;gap:8px;border:1px solid #e3eae6;border-radius:9px;padding:7px 10px;font-size:12px;background:#fbfcfb;color:#42574d;max-width:100%}
+.course-name{font-weight:600;overflow-wrap:anywhere}
+.course-tag{font-size:11px;padding:2px 8px;border-radius:20px;background:#f1f4f2;color:#5b7266;white-space:nowrap}
+.course.has .course-tag{background:#e8f5ee;color:#087457}
+.course.todo .course-tag{background:#fff2e2;color:#9a5b16}
+.course.failed .course-tag{background:#fff0eb;color:#a33f29}
+.mode-tabs{display:flex;gap:6px;margin:0 0 16px;background:#f4f7f5;padding:4px;border-radius:9px}
+.mode-tab{border:none;background:transparent;flex:1;padding:8px 10px;font-size:13px;color:#5b7266}
+.mode-tab:hover{background:#eaf3ee}
+.mode-tab.active{background:#fff;color:#087457;box-shadow:0 1px 3px #183d291a}
+.captcha-row{display:flex;gap:10px;align-items:center}
+.captcha-row input{flex:1;min-width:0;padding:12px;border:1px solid #d5e0d9;border-radius:7px;font-size:14px}
+.captcha-row button{white-space:nowrap;padding:11px 14px}
+</style>
+<style>
+.report-body{padding:22px 24px;display:flex;flex-direction:column;gap:18px}
+.report-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.report-field{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:650;color:#59736a}
+.report-field select,.report-uid{font:inherit;font-size:14px;font-weight:400;color:#172b29;padding:10px 12px;border:1px solid #d5e0d9;border-radius:7px;background:#fff;min-width:0;width:100%}
+.report-field select:disabled{background:#f4f7f5;color:#8a9c92}
+.report-grid,.report-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.report-card{border:1px solid #e3eae6;border-radius:11px;padding:16px;min-width:0;background:#fdfefd}
+.report-card h3{font-size:14px;margin:0 0 8px;display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.report-note{font-size:12px;line-height:1.6;margin:0 0 12px;color:#6d8175}
+.report-list{display:flex;flex-wrap:wrap;gap:8px;max-height:250px;overflow:auto;align-content:flex-start}
+.report-empty{font-size:13px;color:#7c8e82;margin:0;padding:6px 0}
+.report-chip{font-size:13px;font-weight:550;padding:7px 11px;border-radius:8px;white-space:normal;text-align:left;line-height:1.45;color:#36594c;background:#f7faf8;border:1px solid #dfe8e3;max-width:100%;overflow-wrap:anywhere}
+.report-chip small{font-size:11px;font-weight:400;color:#70877b;margin-left:4px}
+.report-chip .report-tag{margin-left:6px}
+.report-chip:hover{background:#eaf4ee}
+.report-chip.selected{background:#167a61;border-color:#167a61;color:#fff}
+.report-chip.selected small{color:#d8eee3}
+.report-chip:disabled{opacity:.55;cursor:not-allowed}
+.report-tag{display:inline-block;font-size:11px;font-weight:500;padding:2px 7px;border-radius:20px;background:#eef3f0;color:#6c8075}
+.report-tag.done{background:#e5f4ec;color:#087457}
+.report-chip.selected .report-tag{background:#ffffff2e;color:#ecf8f2}
+.report-inline{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.report-inline input[type=file]{max-width:100%;font-size:13px;color:#405a4e;font-weight:400}
+.report-inline .report-uid{flex:1;min-width:190px;width:auto}
+.report-inline button{white-space:nowrap}
+.report-result{font-size:13px;line-height:1.6;margin-top:10px;color:#27614e;overflow-wrap:anywhere}
+.report-result:empty{display:none}
+.report-result.error{color:#a33f29}
+.report-result a{color:#0c6b55;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.report-status{margin:0}
+.report-field select:focus-visible,.report-uid:focus-visible,input[type=file]:focus-visible{outline:3px solid #8fceb8;outline-offset:3px}
+@media(max-width:780px){.report-body{padding:18px}.report-controls,.report-grid,.report-actions{grid-template-columns:1fr}.report-list{max-height:200px}}
 </style>
 </head>
 <body>
 <header><div class="brand">U<span>PLUS</span></div><div class="live" id="connection">正在连接</div></header>
 <main>
-<div class="heading"><div><h1>签到管理</h1><p>管理全部账号，自由安排每个人的签到时间。</p></div><button class="primary" id="open-add">＋ 添加账号</button></div>
+<div class="heading"><div><h1>签到、作业与实验报告</h1><p>管理全部账号的自动签到、自动作业，以及实验报告上传与下载。</p></div><button class="primary" id="open-add">＋ 添加账号</button></div>
 <div id="notice" class="notice" role="status" hidden></div>
-<section class="panel" aria-label="账号列表"><div class="toolbar"><div><h2>账号列表</h2><p>开启后自动检测并签到；关闭后停止该账号的签到任务。</p></div><button id="refresh">刷新</button></div>
-<div class="table-wrap"><table><thead><tr><th>账号</th><th>自动签到</th><th title="检测到签到后，等待多久再自动签到，至少 10 秒">签到延迟</th><th>查询间隔</th><th>运行状态</th><th>最近签到</th></tr></thead><tbody id="accounts"></tbody></table></div>
+<section class="panel" aria-label="账号列表"><div class="toolbar"><div><h2>账号列表</h2><p>开启后自动执行对应任务；开关与时间修改即时生效。</p></div><button id="refresh">刷新</button></div>
+<div class="table-wrap"><table><thead><tr><th>账号</th><th>自动签到</th><th>自动作业</th><th title="本次签到剩余多少秒时自动签到">签到时间</th><th>签到状态</th><th>作业状态</th><th>最近签到</th><th>操作</th></tr></thead><tbody id="accounts"></tbody></table></div>
 <div class="empty" id="empty" hidden>还没有账号，点击「添加账号」开始使用。</div></section>
-<p class="footnote"><strong>签到延迟：</strong>检测到本次签到后，等待多久再自动签到。例如填写 30，就会等待 30 秒再签到，最少 10 秒。<br>有的老师会在最后几秒才念签到码，请根据课堂情况设置等待时间。<br><strong>查询间隔：</strong>隔多久检查一次有没有新签到，最少 2 秒。每个账号可单独设置，网页状态仍会自动更新。开关即时生效，修改时间后请点击「保存」。</p>
+<section class="panel" aria-label="课程作业"><div class="toolbar"><div><h2>课程作业</h2><p>每门课程是否有作业；只统计已开启自动作业的账号。</p></div></div>
+<div class="course-homework" id="course-homework"></div>
+<div class="empty" id="course-empty" hidden>开启自动作业后，首次检查完成会在这里列出每门课程是否有作业。</div></section>
+<section class="panel report-panel" aria-label="实验报告">
+<div class="toolbar"><div><h2>实验报告</h2><p>选择账号和课程后，可以上传并提交当前账号的报告，也可以点击同学名字填入 UID 后下载对方的报告。</p></div><button type="button" id="report-refresh">刷新</button></div>
+<div class="report-body">
+<div class="report-controls">
+  <label class="report-field"><span>操作账号</span><select id="report-account"><option value="">请选择账号</option></select></label>
+  <label class="report-field"><span>课程 / 教学班</span><select id="report-course" disabled><option value="">请先选择账号</option></select></label>
+</div>
+<div class="notice report-status" id="report-status" role="status" hidden></div>
+<div class="report-grid">
+  <article class="report-card" aria-labelledby="report-classmates-title">
+    <h3 id="report-classmates-title">同学 <span class="course-count" id="report-classmate-count"></span></h3>
+    <p class="report-note">点击同学名字，会把对应的 UID 填入下方下载区域。</p>
+    <div class="report-list" id="report-classmates"><p class="report-empty">请选择账号和课程。</p></div>
+  </article>
+  <article class="report-card" aria-labelledby="report-experiments-title">
+    <h3 id="report-experiments-title">实验列表 <span class="course-count" id="report-experiment-count"></span></h3>
+    <p class="report-note">点击选择一个实验，再上传或下载它的报告。</p>
+    <div class="report-list" id="report-experiments"><p class="report-empty">请选择账号和课程。</p></div>
+  </article>
+</div>
+<div class="report-actions">
+  <article class="report-card" aria-labelledby="report-upload-title">
+    <h3 id="report-upload-title">上传实验报告</h3>
+    <p class="report-note">上传到当前选中的账号并提交到所选实验。仅支持 docx / pdf，最大 20MB。</p>
+    <div class="report-inline"><input type="file" id="report-file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><button type="button" id="report-upload" disabled>上传并提交</button></div>
+    <div class="report-result" id="report-upload-result" role="status"></div>
+  </article>
+  <article class="report-card" aria-labelledby="report-download-title">
+    <h3 id="report-download-title">下载同学报告</h3>
+    <p class="report-note">先选择实验，再点击同学名字填入 UID（也可以手动输入），然后由浏览器直接下载。</p>
+    <div class="report-inline"><input class="report-uid" id="report-uid" type="text" autocomplete="off" spellcheck="false" placeholder="同学 UID"><button type="button" id="report-download" disabled>下载实验报告</button></div>
+    <div class="report-result" id="report-download-result" role="status"></div>
+  </article>
+</div>
+</div>
+</section>
+<p class="footnote"><strong>签到时间：</strong>本次签到剩余多少秒时自动签到（最少 1 秒）。例如填 10，就在签到结束前 10 秒签到；请根据老师发签到码的时间调整。<br><strong>自动作业：</strong>定时检查待作答作业，调用 AI 作答并提交，需要在启动时配置 UPLUS_AI_TOKEN。<br>页面状态每秒自动刷新。</p>
 </main>
-<dialog id="add-dialog"><form id="add-form"><h2>添加账号</h2><p>通过认证后保存；已有手机号会更新登录信息。新账号默认关闭签到。</p>
-<label for="phone">手机号</label><input id="phone" name="phone" type="tel" autocomplete="username" required>
-<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<dialog id="add-dialog"><form id="add-form"><h2>添加账号</h2><p>通过认证后保存；已有手机号会更新登录信息。新账号默认关闭自动签到与自动作业。</p>
+<div class="mode-tabs" role="tablist"><button type="button" class="mode-tab active" id="mode-password" role="tab" aria-selected="true">密码登录</button><button type="button" class="mode-tab" id="mode-captcha" role="tab" aria-selected="false">验证码登录</button></div>
+<label for="phone">手机号</label><input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="username" required>
+<label for="password" id="password-label">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<label for="captcha" id="captcha-label" hidden>短信验证码</label>
+<div class="captcha-row" id="captcha-row" hidden><input id="captcha" name="captcha" type="text" inputmode="numeric" autocomplete="one-time-code"><button type="button" id="send-captcha">发送验证码</button></div>
 <div id="form-error" class="form-error" role="alert" hidden></div><div class="actions"><button type="button" id="cancel-add">取消</button><button class="primary" id="submit-add" type="submit">认证并保存</button></div></form></dialog>
 <template id="account-row">
   <tr>
     <td><div class="phone" data-ref="phone"></div></td>
-    <td><label class="switch"><input type="checkbox" data-ref="toggle"><span data-ref="switchText"></span></label></td>
+    <td><label class="switch"><input type="checkbox" data-ref="signInToggle"><span data-ref="signInText"></span></label></td>
+    <td><label class="switch"><input type="checkbox" data-ref="homeworkToggle"><span data-ref="homeworkText"></span></label></td>
     <td>
       <div class="seconds">
-        <input type="number" min="10" max="86400" step="1" data-ref="seconds">
-        <span class="unit">秒</span><button type="button" data-ref="save">保存</button>
+        <input type="number" min="1" max="86400" step="1" data-ref="time">
+        <span class="unit">秒</span><button type="button" data-ref="saveTime">保存</button>
       </div>
     </td>
     <td>
-      <div class="seconds">
-        <input type="number" min="2" max="86400" step="1" data-ref="pollInterval">
-        <span class="unit">秒</span><button type="button" data-ref="pollSave">保存</button>
-      </div>
-    </td>
-    <td>
-      <span class="status" data-ref="status"></span>
+      <span class="status" data-ref="signInStatus"></span>
       <span class="countdown" data-ref="countdown"></span>
       <span class="sign-in-code" data-ref="signInCode" hidden></span>
     </td>
+    <td><span class="status" data-ref="homeworkStatus"></span></td>
     <td class="last" data-ref="last"></td>
+    <td><button type="button" data-ref="remove">删除</button></td>
   </tr>
 </template>
 <script>
@@ -53,25 +145,205 @@ async function api(path,method='GET',body){const r=await fetch(path,{method,head
 function makeRow(a){
 const tr=$('account-row').content.firstElementChild.cloneNode(true);
 const refs=Object.fromEntries([...tr.querySelectorAll('[data-ref]')].map(el=>[el.dataset.ref,el]));
-const {toggle,seconds,save,pollInterval,pollSave}=refs;
 refs.phone.textContent=a.maskedPhone;
-for(const [el,label] of [[toggle,'自动签到'],[seconds,'签到延迟'],[pollInterval,'查询间隔']])el.setAttribute('aria-label',a.maskedPhone+' '+label);
-const row={...refs,tr,dirty:false,busy:false,account:a};rows.set(a.id,row);
+for(const [key,label] of [['signInToggle','自动签到'],['homeworkToggle','自动作业'],['time','签到时间']])refs[key].setAttribute('aria-label',a.maskedPhone+' '+label);
+const row={...refs,tr,busy:false,dirty:false,account:a};rows.set(a.id,row);
 $('accounts').append(tr);
-seconds.addEventListener('input',()=>{row.dirty=true;});pollInterval.addEventListener('input',()=>{row.dirty=true;});
-async function update(){const value=Number(seconds.value);if(seconds.value===''||!Number.isInteger(value)||value<10||value>86400){notice('签到延迟请填写 10 到 86400 之间的整数秒',true);toggle.checked=row.account.enabled;return;}
-const pollValue=Number(pollInterval.value);if(pollInterval.value===''||!Number.isInteger(pollValue)||pollValue<2||pollValue>86400){notice('查询间隔必须是 2 到 86400 之间的整数秒',true);toggle.checked=row.account.enabled;return;}
-row.busy=true;toggle.disabled=save.disabled=seconds.disabled=pollInterval.disabled=pollSave.disabled=true;try{await api('/api/accounts/'+encodeURIComponent(a.id),'PATCH',{enabled:toggle.checked,signInStartSeconds:value,pollIntervalSeconds:pollValue});row.account.enabled=toggle.checked;row.account.signInStartSeconds=value;row.account.pollIntervalSeconds=pollValue;row.dirty=false;$('notice').hidden=true;}catch(e){toggle.checked=row.account.enabled;notice(e.message,true);}finally{row.busy=false;toggle.disabled=save.disabled=seconds.disabled=pollInterval.disabled=pollSave.disabled=false;await refresh();}}
-toggle.addEventListener('change',update);save.addEventListener('click',update);pollSave.addEventListener('click',update);return row;}
+refs.time.addEventListener('input',()=>{row.dirty=true;});
+const controls=[refs.signInToggle,refs.homeworkToggle,refs.time,refs.saveTime,refs.remove];
+async function patch(body){row.busy=true;for(const el of controls)el.disabled=true;try{await api('/api/accounts/'+encodeURIComponent(a.id),'PATCH',body);row.dirty=false;$('notice').hidden=true;}catch(e){refs.signInToggle.checked=row.account.signInEnabled;refs.homeworkToggle.checked=row.account.homeworkEnabled;notice(e.message,true);}finally{row.busy=false;for(const el of controls)el.disabled=false;await refresh();}}
+refs.signInToggle.addEventListener('change',()=>patch({signInEnabled:refs.signInToggle.checked}));
+refs.homeworkToggle.addEventListener('change',()=>patch({homeworkEnabled:refs.homeworkToggle.checked}));
+refs.saveTime.addEventListener('click',()=>{const value=Number(refs.time.value);if(refs.time.value===''||!Number.isInteger(value)||value<1||value>86400){notice('签到时间请填写 1 到 86400 之间的整数秒',true);return;}patch({time:value});});
+refs.remove.addEventListener('click',async()=>{if(!confirm('确定删除 '+a.maskedPhone+' 吗？'))return;row.busy=true;for(const el of controls)el.disabled=true;try{await api('/api/accounts/'+encodeURIComponent(a.id),'DELETE');rows.delete(a.id);tr.remove();$('notice').hidden=true;}catch(e){notice(e.message,true);}finally{row.busy=false;for(const el of controls)el.disabled=false;await refresh();}});
+return row;}
+function courseTag(c){if(c.label)return c.label;if(c.error)return c.error;if(!c.hasHomework)return '无作业';const parts=[];if(c.pending>0)parts.push(c.pending+' 题待答');if(c.expired>0)parts.push(c.expired+' 份已截止');return parts.length?parts.join('、'):(c.submitted>0?'已提交':'有作业');}
+let courseSignature='';
+function renderCourses(accounts){const groups=[];for(const a of accounts){const courses=(a.homework&&a.homework.courses)||[];if(courses.length)groups.push([a,courses]);}const signature=JSON.stringify(groups.map(([a,courses])=>[a.id,a.maskedPhone,courses]));if(signature===courseSignature)return;courseSignature=signature;const box=$('course-homework');box.replaceChildren();for(const [a,courses] of groups){const article=document.createElement('article');article.className='course-group';const heading=document.createElement('h3');heading.textContent=a.maskedPhone;const count=document.createElement('span');count.className='course-count';count.textContent=courses.filter(c=>c.hasHomework).length+' 门有作业 / 共 '+courses.length+' 门';heading.append(count);const list=document.createElement('ul');list.className='course-list';for(const c of courses){const item=document.createElement('li');item.className='course '+(c.error?'failed':!c.hasHomework?'none':(c.pending>0||c.expired>0)?'has todo':'has');const name=document.createElement('span');name.className='course-name';name.textContent=c.name||'未命名课程';const tag=document.createElement('span');tag.className='course-tag';tag.textContent=courseTag(c);item.append(name,tag);list.append(item);}article.append(heading,list);box.append(article);}$('course-empty').hidden=groups.length>0;}
 async function refresh(){if(loading)return;loading=true;try{const accounts=await api('/api/accounts');$('empty').hidden=accounts.length!==0;const present=new Set();
-for(const a of accounts){present.add(a.id);const row=rows.get(a.id)||makeRow(a);row.status.textContent=a.status;row.signInCode.textContent=a.signInCode?'最近签到码：'+a.signInCode:'';row.signInCode.hidden=!a.signInCode;row.status.className='status'+(a.enabled?' active':'');row.countdown.textContent=a.remainingSeconds==null?'':'本次签到剩余 '+a.remainingSeconds+' 秒';row.last.textContent=a.lastSignIn?new Date(a.lastSignIn).toLocaleString():'—';if(!row.busy){row.account=a;row.toggle.checked=a.enabled;row.switchText.textContent=a.enabled?'开启':'关闭';if(!row.dirty&&document.activeElement!==row.seconds)row.seconds.value=a.signInStartSeconds;if(!row.dirty&&document.activeElement!==row.pollInterval)row.pollInterval.value=a.pollIntervalSeconds;}}
-for(const [id,row] of rows){if(!present.has(id)){row.tr.remove();rows.delete(id);}}$('connection').textContent='自动更新 · '+new Date().toLocaleTimeString();}catch(e){$('connection').textContent='连接中断 · 正在重试';notice(e.message,true);}finally{loading=false;}}
+for(const a of accounts){present.add(a.id);const row=rows.get(a.id)||makeRow(a);row.signInStatus.textContent=a.signIn.status;row.signInStatus.className='status'+(a.signInEnabled?' active':'');row.countdown.textContent=a.signIn.remainingSeconds==null?'':'本次签到剩余 '+a.signIn.remainingSeconds+' 秒';row.signInCode.textContent=a.signIn.signInCode?'最近签到码：'+a.signIn.signInCode:'';row.signInCode.hidden=!a.signIn.signInCode;row.homeworkStatus.textContent=a.homework.status;row.homeworkStatus.className='status'+(a.homeworkEnabled?' active':'');row.last.textContent=a.lastTime?new Date(a.lastTime).toLocaleString():'—';if(!row.busy){row.account=a;row.signInToggle.checked=a.signInEnabled;row.homeworkToggle.checked=a.homeworkEnabled;row.signInText.textContent=a.signInEnabled?'开启':'关闭';row.homeworkText.textContent=a.homeworkEnabled?'开启':'关闭';if(!row.dirty&&document.activeElement!==row.time)row.time.value=a.time;}}
+for(const [id,row] of rows){if(!present.has(id)){row.tr.remove();rows.delete(id);}}renderCourses(accounts);if(typeof syncReportAccounts==='function')syncReportAccounts(accounts);$('connection').textContent='自动更新 · '+new Date().toLocaleTimeString();}catch(e){$('connection').textContent='连接中断 · 正在重试';notice(e.message,true);}finally{loading=false;}}
+let loginMode='password',captchaLeft=0,captchaTimer=null;
+function formError(text){const el=$('form-error');el.textContent=text;el.hidden=false;}
+function setMode(mode){loginMode=mode;for(const [id,active] of [['mode-password',mode==='password'],['mode-captcha',mode==='captcha']]){$(id).classList.toggle('active',active);$(id).setAttribute('aria-selected',String(active));}$('password-label').hidden=$('password').hidden=mode!=='password';$('password').required=mode==='password';$('captcha-label').hidden=$('captcha-row').hidden=mode!=='captcha';$('captcha').required=mode==='captcha';$('submit-add').textContent=mode==='password'?'认证并保存':'验证并保存';$('form-error').hidden=true;}
+function setCaptchaButton(){const button=$('send-captcha');if(captchaLeft>0){button.disabled=true;button.textContent=captchaLeft+' 秒后重发';}else{button.disabled=false;button.textContent='发送验证码';}}
+function startCaptchaCountdown(seconds){captchaLeft=seconds;clearInterval(captchaTimer);setCaptchaButton();captchaTimer=setInterval(()=>{captchaLeft-=1;if(captchaLeft<=0){captchaLeft=0;clearInterval(captchaTimer);}setCaptchaButton();},1000);}
+$('mode-password').addEventListener('click',()=>setMode('password'));$('mode-captcha').addEventListener('click',()=>setMode('captcha'));
+$('send-captcha').addEventListener('click',async()=>{if(captchaLeft>0)return;const phone=$('phone').value.trim();if(!/^\d{11}$/.test(phone)){formError('请先填写 11 位手机号');return;}const button=$('send-captcha');button.disabled=true;button.textContent='发送中…';$('form-error').hidden=true;try{await api('/api/accounts/captcha','POST',{phone});startCaptchaCountdown(60);}catch(e){formError(e.message);}finally{if(captchaLeft<=0){button.disabled=false;button.textContent='发送验证码';}}});
 $('refresh').addEventListener('click',refresh);$('open-add').addEventListener('click',()=>{$('form-error').hidden=true;$('add-dialog').showModal();});$('cancel-add').addEventListener('click',()=>$('add-dialog').close());
-$('add-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('submit-add');button.disabled=true;button.textContent='正在认证…';$('form-error').hidden=true;try{await api('/api/accounts','POST',{phone:$('phone').value,password:$('password').value});$('add-dialog').close();$('add-form').reset();$('notice').hidden=true;await refresh();}catch(e){$('form-error').textContent=e.message;$('form-error').hidden=false;}finally{button.disabled=false;button.textContent='认证并保存';}});
+$('add-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('submit-add');button.disabled=true;button.textContent='正在认证…';$('form-error').hidden=true;try{const body=loginMode==='password'?{phone:$('phone').value,password:$('password').value}:{phone:$('phone').value,captcha:$('captcha').value};await api('/api/accounts','POST',body);$('add-dialog').close();$('add-form').reset();$('notice').hidden=true;await refresh();}catch(e){formError(e.message);}finally{button.disabled=false;button.textContent=loginMode==='password'?'认证并保存':'验证并保存';}});
 async function autoRefresh(){await refresh();setTimeout(autoRefresh,1000);}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 window.addEventListener('focus',refresh);
 autoRefresh();
+</script>
+<script>
+const reportState={accountId:'',accountsSignature:'',courses:[],courseIndex:-1,classmates:[],experiments:[],selectedTestcaseID:'',courseRequest:0,detailRequest:0,busyCourses:false,busyDetails:false,uploading:false,downloading:false};
+function reportByID(id){return document.getElementById(id);}
+function reportSetStatus(text,error=false){const el=reportByID('report-status');el.textContent=text;el.className='notice report-status'+(error?' error':'');el.hidden=!text;}
+function reportSetResult(id,text,error=false){const el=reportByID(id);el.textContent=text;el.className='report-result'+(error?' error':'');}
+function reportSetEmpty(id,text){const box=reportByID(id),p=document.createElement('p');p.className='report-empty';p.textContent=text;box.replaceChildren(p);}
+function reportCurrentCourse(){return reportState.courses[reportState.courseIndex]||null;}
+function reportUpdateControls(){
+const hasExperiment=!!reportCurrentCourse()&&reportState.selectedTestcaseID!=='';
+reportByID('report-account').disabled=reportState.uploading;
+reportByID('report-course').disabled=reportState.uploading||reportState.busyCourses||reportState.courses.length===0;
+reportByID('report-refresh').disabled=reportState.uploading||reportState.busyCourses||reportState.busyDetails;
+reportByID('report-file').disabled=reportState.uploading;
+reportByID('report-upload').disabled=reportState.uploading||!hasExperiment||!reportByID('report-file').files.length;
+reportByID('report-download').disabled=reportState.downloading||!hasExperiment||!reportByID('report-uid').value.trim();
+}
+function reportMarkClassmate(uid){for(const button of reportByID('report-classmates').querySelectorAll('button[data-uid]')){const selected=uid!==''&&button.dataset.uid===uid;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));}}
+function reportMarkExperiment(){for(const button of reportByID('report-experiments').querySelectorAll('button[data-testcase-id]')){const selected=button.dataset.testcaseId===reportState.selectedTestcaseID;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));}}
+function reportResetSelection(coursePlaceholder='请先选择账号'){
+reportState.courseRequest++;reportState.detailRequest++;
+reportState.courses=[];reportState.courseIndex=-1;reportState.classmates=[];reportState.experiments=[];reportState.selectedTestcaseID='';
+reportState.busyCourses=false;reportState.busyDetails=false;
+const courseSelect=reportByID('report-course');courseSelect.replaceChildren(new Option(coursePlaceholder,''));courseSelect.disabled=true;
+reportByID('report-classmate-count').textContent='';reportByID('report-experiment-count').textContent='';
+reportSetEmpty('report-classmates','请选择账号和课程。');reportSetEmpty('report-experiments','请选择账号和课程。');
+reportByID('report-uid').value='';reportByID('report-file').value='';
+reportSetResult('report-upload-result','');reportSetResult('report-download-result','');reportSetStatus('');reportUpdateControls();
+}
+function syncReportAccounts(accounts){
+const select=reportByID('report-account'),signature=accounts.map(a=>a.id+':'+a.maskedPhone).join('|');
+if(signature===reportState.accountsSignature)return;
+reportState.accountsSignature=signature;
+const previous=select.value;
+select.replaceChildren(new Option(accounts.length?'请选择账号':'还没有账号',''));
+for(const account of accounts)select.add(new Option(account.maskedPhone,String(account.id)));
+if(previous&&accounts.some(a=>String(a.id)===previous)){select.value=previous;}
+else{
+select.value='';
+if(reportState.accountId){reportState.accountId='';reportResetSelection();reportSetStatus('之前选择的账号已不存在，请重新选择。',true);}
+}
+reportUpdateControls();
+}
+async function reportLoadCourses(){
+const accountId=reportState.accountId;if(!accountId)return;
+const seq=++reportState.courseRequest;reportState.busyCourses=true;reportState.courses=[];reportState.courseIndex=-1;
+const courseSelect=reportByID('report-course');courseSelect.replaceChildren(new Option('正在读取课程…',''));courseSelect.disabled=true;
+reportSetStatus('正在读取课程…');reportUpdateControls();
+try{
+const data=await api('/api/accounts/'+encodeURIComponent(accountId)+'/experiment-courses');
+if(seq!==reportState.courseRequest||accountId!==reportState.accountId)return;
+reportState.courses=Array.isArray(data.courses)?data.courses:[];
+courseSelect.replaceChildren();
+if(!reportState.courses.length){courseSelect.add(new Option('没有可用的课程',''));reportSetStatus('该账号在 U+ 上没有可用的课程或教学班。');return;}
+courseSelect.add(new Option('请选择课程',''));
+for(let i=0;i<reportState.courses.length;i++){const course=reportState.courses[i],label=course.courseName||course.courseId,extra=course.teachClassName?' · '+course.teachClassName:'';courseSelect.add(new Option(label+extra,String(i)));}
+reportSetStatus('');
+}catch(e){
+if(seq!==reportState.courseRequest||accountId!==reportState.accountId)return;
+courseSelect.replaceChildren(new Option('读取课程失败',''));reportSetStatus(e.message,true);
+}finally{if(seq===reportState.courseRequest){reportState.busyCourses=false;reportUpdateControls();}}
+}
+function reportAccountChanged(){reportState.accountId=reportByID('report-account').value;reportResetSelection();if(reportState.accountId)reportLoadCourses();}
+function reportRefresh(){const accountId=reportByID('report-account').value;if(!accountId){reportSetStatus('请先选择账号。',true);return;}reportState.accountId=accountId;reportResetSelection();reportLoadCourses();}
+function reportRenderClassmates(){
+const box=reportByID('report-classmates');box.replaceChildren();const list=reportState.classmates;
+reportByID('report-classmate-count').textContent=list.length?'共 '+list.length+' 人':'';
+if(!list.length){reportSetEmpty('report-classmates','这个教学班没有同学信息。');return;}
+for(const mate of list){
+const button=document.createElement('button');button.type='button';button.className='report-chip';
+const name=document.createElement('span');name.textContent=mate.name||'未命名同学';button.append(name);
+if(mate.code){const code=document.createElement('small');code.textContent=mate.code;button.append(code);}
+if(!mate.userId){button.disabled=true;button.title='U+ 没有返回这位同学的 UID';}
+else{
+button.dataset.uid=mate.userId;button.title='点击填入 UID：'+mate.userId;
+button.addEventListener('click',()=>{reportByID('report-uid').value=mate.userId;reportMarkClassmate(mate.userId);reportSetResult('report-download-result','');reportSetStatus('已填入 '+(mate.name||'同学')+' 的 UID，可以下载了。');reportUpdateControls();});
+}
+box.append(button);
+}
+reportMarkClassmate(reportByID('report-uid').value.trim());
+}
+function reportRenderExperiments(){
+const box=reportByID('report-experiments');box.replaceChildren();const list=reportState.experiments;
+reportByID('report-experiment-count').textContent=list.length?'共 '+list.length+' 个':'';
+if(!list.length){reportSetEmpty('report-experiments','这个课程暂时没有实验。');return;}
+for(const experiment of list){
+const button=document.createElement('button');button.type='button';button.className='report-chip';button.dataset.testcaseId=experiment.testcaseId;
+const name=document.createElement('span');name.textContent=experiment.name||experiment.testcaseId;button.append(name);
+const tag=document.createElement('span');tag.className='report-tag'+(experiment.submitted?' done':'');tag.textContent=experiment.submitted?'已提交':'未提交';button.append(tag);
+button.setAttribute('aria-pressed',String(experiment.testcaseId===reportState.selectedTestcaseID));
+button.addEventListener('click',()=>{reportState.selectedTestcaseID=experiment.testcaseId;reportMarkExperiment();reportSetResult('report-upload-result','');reportSetResult('report-download-result','');reportSetStatus('已选择实验：'+(experiment.name||experiment.testcaseId));reportUpdateControls();});
+box.append(button);
+}
+reportMarkExperiment();
+}
+async function reportCourseChanged(){
+const index=reportByID('report-course').value===''?-1:Number(reportByID('report-course').value);
+reportState.courseIndex=Number.isInteger(index)&&index>=0&&index<reportState.courses.length?index:-1;
+reportState.detailRequest++;reportState.busyDetails=false;reportState.classmates=[];reportState.experiments=[];reportState.selectedTestcaseID='';
+reportByID('report-classmate-count').textContent='';reportByID('report-experiment-count').textContent='';
+reportByID('report-uid').value='';reportByID('report-file').value='';reportSetResult('report-upload-result','');reportSetResult('report-download-result','');reportSetStatus('');
+const course=reportCurrentCourse();
+if(!course){reportSetEmpty('report-classmates','请选择账号和课程。');reportSetEmpty('report-experiments','请选择账号和课程。');reportUpdateControls();return;}
+reportState.busyDetails=true;reportSetEmpty('report-classmates','正在读取同学…');reportSetEmpty('report-experiments','正在读取实验…');reportUpdateControls();
+const seq=++reportState.detailRequest,accountId=reportState.accountId;
+const query=new URLSearchParams({courseId:course.courseId,teachClassId:course.teachClassId}).toString();
+try{
+const [classmateData,experimentData]=await Promise.all([
+api('/api/accounts/'+encodeURIComponent(accountId)+'/experiment-classmates?'+query),
+api('/api/accounts/'+encodeURIComponent(accountId)+'/experiments?teachClassId='+encodeURIComponent(course.teachClassId))
+]);
+if(seq!==reportState.detailRequest||accountId!==reportState.accountId||reportCurrentCourse()!==course)return;
+reportState.classmates=Array.isArray(classmateData.classmates)?classmateData.classmates:[];
+reportState.experiments=Array.isArray(experimentData.experiments)?experimentData.experiments:[];
+reportRenderClassmates();reportRenderExperiments();reportSetStatus('');
+}catch(e){
+if(seq!==reportState.detailRequest||accountId!==reportState.accountId)return;
+reportState.classmates=[];reportState.experiments=[];reportSetEmpty('report-classmates','读取同学失败。');reportSetEmpty('report-experiments','读取实验失败。');reportByID('report-classmate-count').textContent='';reportByID('report-experiment-count').textContent='';reportSetStatus(e.message,true);
+}finally{if(seq===reportState.detailRequest){reportState.busyDetails=false;reportUpdateControls();}}
+}
+async function reportReloadExperiments(){
+const accountId=reportState.accountId,course=reportCurrentCourse();if(!accountId||!course)return;
+try{
+const data=await api('/api/accounts/'+encodeURIComponent(accountId)+'/experiments?teachClassId='+encodeURIComponent(course.teachClassId));
+if(accountId!==reportState.accountId||reportCurrentCourse()!==course)return;
+reportState.experiments=Array.isArray(data.experiments)?data.experiments:[];
+if(!reportState.experiments.some(e=>e.testcaseId===reportState.selectedTestcaseID))reportState.selectedTestcaseID='';
+reportRenderExperiments();reportUpdateControls();
+}catch(e){if(accountId===reportState.accountId&&reportCurrentCourse()===course)reportSetStatus(e.message,true);}
+}
+async function reportUploadExperiment(){
+const accountId=reportState.accountId,course=reportCurrentCourse(),experiment=reportState.experiments.find(e=>e.testcaseId===reportState.selectedTestcaseID),file=reportByID('report-file').files[0];
+if(!accountId||!course||!experiment){reportSetResult('report-upload-result','请先选择账号、课程和实验。',true);return;}
+if(!file){reportSetResult('report-upload-result','请选择要上传的实验报告文件。',true);return;}
+if(!confirm('确认用当前账号向「'+(course.courseName||course.courseId)+'」提交「'+(experiment.name||experiment.testcaseId)+'」的实验报告吗？'))return;
+reportState.uploading=true;reportSetResult('report-upload-result','正在上传并等待平台转换，请稍候…');reportUpdateControls();
+const form=new FormData();form.append('courseId',course.courseId);form.append('teachClassId',course.teachClassId);form.append('testcaseId',experiment.testcaseId);form.append('file',file,file.name);
+try{
+const response=await fetch('/api/accounts/'+encodeURIComponent(accountId)+'/experiment-reports',{method:'POST',body:form,cache:'no-store',signal:AbortSignal.timeout(180000)});
+let data={};try{data=await response.json();}catch(_){}
+if(!response.ok)throw Error(data.error||'上传实验报告失败，请重试');
+reportByID('report-file').value='';reportSetResult('report-upload-result',data.message||'实验报告已上传并提交');await reportReloadExperiments();
+}catch(e){reportSetResult('report-upload-result',e.name==='TimeoutError'?'上传超时，请刷新实验列表确认是否已提交。':e.message,true);}
+finally{reportState.uploading=false;reportUpdateControls();}
+}
+async function reportDownloadExperiment(){
+const accountId=reportState.accountId,course=reportCurrentCourse(),experiment=reportState.experiments.find(e=>e.testcaseId===reportState.selectedTestcaseID),uid=reportByID('report-uid').value.trim();
+if(!accountId||!course||!experiment){reportSetResult('report-download-result','请先选择账号、课程和实验。',true);return;}
+if(!uid){reportSetResult('report-download-result','请点击同学名字或手动填写 UID。',true);return;}
+reportState.downloading=true;reportUpdateControls();reportSetResult('report-download-result','正在获取下载链接…');
+try{
+const query=new URLSearchParams({testcaseId:experiment.testcaseId,teachClassId:course.teachClassId,userId:uid}).toString();
+const data=await api('/api/accounts/'+encodeURIComponent(accountId)+'/experiment-reports/download-url?'+query);
+const url=new URL(data.url);if(url.protocol!=='https:'&&url.protocol!=='http:')throw Error('下载地址无效');
+const result=reportByID('report-download-result');result.className='report-result';result.replaceChildren();
+const link=document.createElement('a');link.href=url.href;link.target='_blank';link.rel='noopener';link.textContent='下载链接已生成，若未自动下载请点这里';result.append(link);
+window.location.assign(url.href);
+}catch(e){reportSetResult('report-download-result',e.message,true);}
+finally{reportState.downloading=false;reportUpdateControls();}
+}
+reportByID('report-account').addEventListener('change',reportAccountChanged);
+reportByID('report-course').addEventListener('change',reportCourseChanged);
+reportByID('report-refresh').addEventListener('click',reportRefresh);
+reportByID('report-file').addEventListener('change',reportUpdateControls);
+reportByID('report-uid').addEventListener('input',()=>{reportMarkClassmate(reportByID('report-uid').value.trim());reportSetResult('report-download-result','');reportUpdateControls();});
+reportByID('report-upload').addEventListener('click',reportUploadExperiment);
+reportByID('report-download').addEventListener('click',reportDownloadExperiment);
+reportUpdateControls();
 </script>
 </body>
 </html>

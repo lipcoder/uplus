@@ -49,8 +49,8 @@ func Run(ctx context.Context, srv *server.Server, logger *slog.Logger, addr stri
 		Addr:              addr,
 		Handler:           a.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -86,8 +86,14 @@ func (a *api) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/accounts", a.list)
 	mux.HandleFunc("POST /api/accounts", a.add)
+	mux.HandleFunc("POST /api/accounts/captcha", a.sendCaptcha)
 	mux.HandleFunc("PATCH /api/accounts/{id}", a.settings)
 	mux.HandleFunc("DELETE /api/accounts/{id}", a.remove)
+	mux.HandleFunc("GET /api/accounts/{id}/experiment-courses", a.experimentCourses)
+	mux.HandleFunc("GET /api/accounts/{id}/experiment-classmates", a.experimentClassmates)
+	mux.HandleFunc("GET /api/accounts/{id}/experiments", a.experiments)
+	mux.HandleFunc("POST /api/accounts/{id}/experiment-reports", a.uploadExperimentReport)
+	mux.HandleFunc("GET /api/accounts/{id}/experiment-reports/download-url", a.experimentReportDownloadURL)
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
@@ -166,19 +172,68 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, views)
 }
 
-func (a *api) add(w http.ResponseWriter, r *http.Request) {
+// sendCaptcha 给手机号发送登录验证码，发送频率由 server 限制。
+func (a *api) sendCaptcha(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Phone    string `json:"phone"`
-		Password string `json:"password"`
+		Phone string `json:"phone"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	if strings.TrimSpace(input.Phone) == "" || input.Password == "" {
+	phone := strings.TrimSpace(input.Phone)
+	if phone == "" {
+		fail(w, http.StatusBadRequest, "手机号不能为空")
+		return
+	}
+	if err := a.server.SendCaptcha(r.Context(), phone); err != nil {
+		a.logger.Error("发送验证码失败", "phone", maskedPhone(phone), "error", err)
+		switch {
+		case errors.Is(err, server.ErrCaptchaTooFrequent):
+			fail(w, http.StatusTooManyRequests, err.Error())
+		case errors.Is(err, server.ErrInvalidPhone):
+			fail(w, http.StatusBadRequest, err.Error())
+		default:
+			fail(w, http.StatusBadGateway, "验证码发送失败，请稍后重试")
+		}
+		return
+	}
+	a.logAction(r, "发送验证码", "phone", maskedPhone(phone))
+	jsonResponse(w, http.StatusOK, map[string]string{"message": "验证码已发送"})
+}
+
+func (a *api) add(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Phone    string `json:"phone"`
+		Password string `json:"password"`
+		Captcha  string `json:"captcha"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	phone := strings.TrimSpace(input.Phone)
+	if phone == "" {
+		fail(w, http.StatusBadRequest, "手机号不能为空")
+		return
+	}
+
+	// 带验证码时走验证码登录，否则走原来的密码登录。
+	if captcha := strings.TrimSpace(input.Captcha); captcha != "" {
+		view, err := a.server.AddPersonWithCaptcha(r.Context(), phone, captcha)
+		if err != nil {
+			a.logger.Error("验证码登录失败", "error", err)
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		a.logAction(r, "验证码登录", "id", view.ID, "phone", maskedPhone(view.Phone))
+		jsonResponse(w, http.StatusOK, map[string]string{"message": "账号已保存"})
+		return
+	}
+
+	if input.Password == "" {
 		fail(w, http.StatusBadRequest, "手机号和密码不能为空")
 		return
 	}
-	view, err := a.server.AddPerson(r.Context(), input.Phone, input.Password)
+	view, err := a.server.AddPerson(r.Context(), phone, input.Password)
 	if err != nil {
 		a.logger.Error("添加账号失败", "error", err)
 		fail(w, http.StatusBadRequest, "认证失败，请检查手机号和密码后重试")

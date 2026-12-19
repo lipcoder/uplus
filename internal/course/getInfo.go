@@ -1482,7 +1482,8 @@ func GetClassmateList(
 	}
 }
 
-const maxExperimentReportFileSize = 20 * 1024 * 1024
+// MaxExperimentReportFileSize 是实验报告文件的最大大小。
+const MaxExperimentReportFileSize = 20 * 1024 * 1024
 
 // experimentReportConvertInterval 是查询实验报告格式转换状态的间隔，测试时可调整。
 var experimentReportConvertInterval = time.Second
@@ -1574,16 +1575,71 @@ func UploadExperimentReport(
 	if len(data) == 0 {
 		return ExperimentReportUpload{}, ErrExperimentFileEmpty
 	}
-	if len(data) > maxExperimentReportFileSize {
+	if len(data) > MaxExperimentReportFileSize {
 		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件不能超过20MB")
 	}
 
+	return uploadExperimentReport(ctx, client, basicUrl, token, courseID, filepath.Base(filePath), data)
+}
+
+// UploadExperimentReportData 上传内存中的实验报告，返回保存报告信息所需的字段。
+// 仅支持 docx、pdf 文件，文件大小不能超过 20MB。
+func UploadExperimentReportData(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	courseID string,
+	fileName string,
+	data []byte,
+) (ExperimentReportUpload, error) {
+	if token == "" {
+		return ExperimentReportUpload{}, ErrTokenEmpty
+	}
+	if courseID == "" {
+		return ExperimentReportUpload{}, ErrCourseIDEmpty
+	}
+
+	fileName = reportBaseName(fileName)
+	if fileName == "" {
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件名为空")
+	}
+	ext := strings.ToLower(filepath.Ext(fileName))
+	if ext != ".docx" && ext != ".pdf" {
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告仅支持 docx 或 pdf 文件")
+	}
+	if len(data) == 0 {
+		return ExperimentReportUpload{}, ErrExperimentFileEmpty
+	}
+	if len(data) > MaxExperimentReportFileSize {
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件不能超过20MB")
+	}
+
+	return uploadExperimentReport(ctx, client, basicUrl, token, courseID, fileName, data)
+}
+
+func reportBaseName(name string) string {
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		return name[i+1:]
+	}
+	return name
+}
+
+func uploadExperimentReport(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	courseID string,
+	fileName string,
+	data []byte,
+) (ExperimentReportUpload, error) {
 	reqURL, err := url.JoinPath(basicUrl, "api", "attachment", "obsHw", "obsUploadFile")
 	if err != nil {
 		return ExperimentReportUpload{}, err
 	}
 	query := url.Values{}
-	query.Set("fileName", filepath.Base(filePath))
+	query.Set("fileName", fileName)
 	query.Set("renterType", "attachment")
 	query.Set("renterId", courseID)
 	reqURL += "?" + query.Encode()
@@ -1655,7 +1711,7 @@ func UploadExperimentReport(
 
 	return ExperimentReportUpload{
 		ObjectKey:      uploadResponse.Data.ObjectKey,
-		OriginFileName: filepath.Base(filePath),
+		OriginFileName: fileName,
 		Name:           uploadResponse.Data.SysName,
 		FileSize:       int64(len(data)),
 	}, nil
@@ -1901,11 +1957,43 @@ func SubmitExperimentReportFile(
 	if err != nil {
 		return err
 	}
-	if err = SaveExperimentReport(ctx, client, basicUrl, token, testcaseID, upload); err != nil {
+	return finishExperimentReportSubmission(ctx, client, basicUrl, token, teachClassID, testcaseID, filepath.Ext(filePath), upload)
+}
+
+// SubmitExperimentReportData 与 SubmitExperimentReportFile 流程相同，但直接从内存读取报告内容。
+func SubmitExperimentReportData(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	courseID string,
+	teachClassID string,
+	testcaseID string,
+	fileName string,
+	data []byte,
+) error {
+	upload, err := UploadExperimentReportData(ctx, client, basicUrl, token, courseID, fileName, data)
+	if err != nil {
+		return err
+	}
+	return finishExperimentReportSubmission(ctx, client, basicUrl, token, teachClassID, testcaseID, filepath.Ext(reportBaseName(fileName)), upload)
+}
+
+func finishExperimentReportSubmission(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	teachClassID string,
+	testcaseID string,
+	ext string,
+	upload ExperimentReportUpload,
+) error {
+	if err := SaveExperimentReport(ctx, client, basicUrl, token, testcaseID, upload); err != nil {
 		return err
 	}
 
-	if strings.EqualFold(filepath.Ext(filePath), ".docx") {
+	if strings.EqualFold(ext, ".docx") {
 		for {
 			status, err := GetExperimentReportConvertStatus(ctx, client, basicUrl, token, testcaseID)
 			if err != nil {
