@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 )
 
@@ -14,15 +15,25 @@ var (
 	ErrExperimentEmpty = errors.New("本课程没有实验")
 )
 
+// ExperimentService 负责任务中实验相关的查询与下载
+type ExperimentService struct {
+	client   *http.Client
+	basicUrl string
+}
+
+func NewExperimentService(client *http.Client, basicUrl string) *ExperimentService {
+	return &ExperimentService{client: client, basicUrl: basicUrl}
+}
+
 // GetOtherUIDByGetAllExperimentInfo 收集一个教学班所有实验报告里的学生 UID
-func (c *CourseService) GetOtherUIDByGetAllExperimentInfo(ctx context.Context, token string, teachClassID string) ([]string, error) {
+func (c *ExperimentService) GetOtherUIDByGetAllExperimentInfo(ctx context.Context, token string, teachClassID string) ([]string, error) {
 	if token == "" {
 		return nil, ErrTokenEmpty
 	}
 	if teachClassID == "" {
 		return nil, ErrTeachClassIDEmpty
 	}
-	response, err := c.GetAllExperimentInfo(ctx, token, teachClassID)
+	response, err := GetAllExperimentInfo(ctx, c.client, c.basicUrl, token, teachClassID)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +67,7 @@ type PersonExperimentInfo struct {
 }
 
 // GetExperimentFile 下载实验报告文件，保存到本地，并根据文件内容判断文件类型（PDF 或 DOCX），然后重命名文件。
-func (c *CourseService) GetExperimentFile(ctx context.Context, token string, teachID string, UID string) error {
+func (c *ExperimentService) GetExperimentFile(ctx context.Context, token string, teachID string, UID string) error {
 	if token == "" {
 		return ErrTokenEmpty
 	}
@@ -67,7 +78,7 @@ func (c *CourseService) GetExperimentFile(ctx context.Context, token string, tea
 		return ErrUserIDEmpty
 	}
 
-	response, err := c.GetExperimentInfo(ctx, token, teachID, UID)
+	response, err := GetExperimentInfo(ctx, c.client, c.basicUrl, token, teachID, UID)
 	if err != nil {
 		return err
 	}
@@ -81,7 +92,7 @@ func (c *CourseService) GetExperimentFile(ctx context.Context, token string, tea
 			return fmt.Errorf("没有实验报告文件")
 		}
 		FilePath := fmt.Sprintf("./data/%s_%s", row.Experiment.Name, row.ExperimentReports[0].ReportFileID)
-		bytes, err := c.DownloadExperimentReport(ctx, token, row.ExperimentReports[0].ReportFileID, FilePath)
+		bytes, err := DownloadExperimentReport(ctx, c.client, c.basicUrl, token, row.ExperimentReports[0].ReportFileID, FilePath)
 		if err != nil {
 			return err
 		}
