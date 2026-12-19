@@ -1,6 +1,7 @@
 package course
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,16 +24,8 @@ var (
 	ErrQuestionIDEmpty        = errors.New("questionId 为空")
 	ErrUnsupportedQsnType     = errors.New("不被支持的问题类型")
 	ErrFileIDEmpty            = errors.New("fileID 为空")
+	ErrHomeworkSubmitted      = errors.New("作业已提交")
 )
-
-type CourseService struct {
-	client   *http.Client
-	basicUrl string
-}
-
-func NewCourse(client *http.Client, basicUrl string) *CourseService {
-	return &CourseService{client: client, basicUrl: basicUrl}
-}
 
 // LoginResponse 对应最外层响应结构
 type LoginResponse struct {
@@ -101,8 +94,10 @@ type Pms struct {
 }
 
 // GetStudentInfo 获取学生信息，返回是否成功获取学生信息，学生ID，以及错误信息
-func (c *CourseService) GetStudentInfo(
+func GetStudentInfo(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 ) (LoginResponse, error) {
 
@@ -110,7 +105,7 @@ func (c *CourseService) GetStudentInfo(
 		return LoginResponse{}, ErrTokenEmpty
 	}
 
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "base", "session", "token")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "base", "session", "token")
 	if err != nil {
 		return LoginResponse{}, err
 	}
@@ -124,7 +119,7 @@ func (c *CourseService) GetStudentInfo(
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-Access-Token", token)
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return LoginResponse{}, err
 	}
@@ -202,15 +197,17 @@ type TeachClass struct {
 }
 
 // GetCourseSignInInfo 获取课程所有信息
-func (c *CourseService) GetCourseInfo(
+func GetCourseInfo(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 ) (CourseResponse, error) {
 	if token == "" {
 		return CourseResponse{}, ErrTokenEmpty
 	}
 
-	raqURL, err := url.JoinPath(c.basicUrl, "api", "course", "courses", "v1", "study")
+	raqURL, err := url.JoinPath(basicUrl, "api", "course", "courses", "v1", "study")
 	if err != nil {
 		return CourseResponse{}, err
 	}
@@ -226,7 +223,7 @@ func (c *CourseService) GetCourseInfo(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return CourseResponse{}, err
 	}
@@ -282,12 +279,12 @@ type CourseSignIn struct {
 	CourseName    string `json:"courseName"`
 }
 
-func (c *CourseService) GetCourseSignInResponse(ctx context.Context, token, courseSignInID string) (CourseSignInResponse, error) {
+func GetCourseSignInResponse(ctx context.Context, client *http.Client, basicUrl string, token string, courseSignInID string) (CourseSignInResponse, error) {
 	if token == "" {
 		return CourseSignInResponse{}, ErrTokenEmpty
 	}
 
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "clock_in", courseSignInID, "student")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "course", "clock_in", courseSignInID, "student")
 	if err != nil {
 		return CourseSignInResponse{}, err
 	}
@@ -302,7 +299,7 @@ func (c *CourseService) GetCourseSignInResponse(ctx context.Context, token, cour
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return CourseSignInResponse{}, err
 	}
@@ -384,8 +381,10 @@ type HomeworkDTO struct {
 }
 
 // GetTaskInfo 获取课程作业信息
-func (c *CourseService) GetTaskInfo(
+func GetTaskInfo(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	courseID string,
 ) (HomeworkListResponse, error) {
@@ -396,7 +395,7 @@ func (c *CourseService) GetTaskInfo(
 		return HomeworkListResponse{}, ErrCourseIDEmpty
 	}
 
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "homeworks", "published", "student")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "course", "homeworks", "published", "student")
 	if err != nil {
 		return HomeworkListResponse{}, err
 	}
@@ -417,7 +416,7 @@ func (c *CourseService) GetTaskInfo(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return HomeworkListResponse{}, err
 	}
@@ -453,8 +452,10 @@ type HomeworkSubmitResponse struct {
 }
 
 // Submithomework 为提交作业函数
-func (c *CourseService) SubmitHomework(
+func SubmitHomework(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	homeworkPublishID string,
 ) error {
@@ -465,7 +466,7 @@ func (c *CourseService) SubmitHomework(
 		return ErrHomeworkPublishIDEmpty
 	}
 
-	reqURL, err := url.JoinPath(c.basicUrl, "api", "course", "hwAnswerSheets")
+	reqURL, err := url.JoinPath(basicUrl, "api", "course", "hwAnswerSheets")
 	if err != nil {
 		return err
 	}
@@ -480,7 +481,7 @@ func (c *CourseService) SubmitHomework(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -508,6 +509,81 @@ func (c *CourseService) SubmitHomework(
 		return fmt.Errorf("交卷失败: status=%d %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return fmt.Errorf("交卷失败: 无法解析响应 %s", strings.TrimSpace(string(body)))
+}
+
+// PutAnswer 提交一道题的答案，userAnswer 是已经按平台格式拼好的答案字符串
+func PutAnswer(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	questionID string,
+	userAnswer string,
+) error {
+	if token == "" {
+		return ErrTokenEmpty
+	}
+	if questionID == "" {
+		return ErrQuestionIDEmpty
+	}
+
+	requestBody, err := json.Marshal(map[string]string{
+		"homeworkQuestionId": questionID,
+		"userAnswer":         userAnswer,
+	})
+	if err != nil {
+		return err
+	}
+
+	reqURL, err := url.JoinPath(basicUrl, "api", "course", "hwAnswers", "answer")
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, reqURL, bytes.NewReader(requestBody))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("content-type", "application/json;charset=UTF-8")
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	var result struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	if err = json.Unmarshal(body, &result); err != nil {
+		return err
+	}
+
+	switch result.Code {
+	case 2000000:
+		return nil
+	case 4010000, 4000203:
+		return fmt.Errorf("%w: %s", ErrTokenExpired, result.Message)
+	default:
+		if strings.Contains(result.Message, "已提交") || strings.Contains(result.Message, "撤回") {
+			return fmt.Errorf("%w: %s", ErrHomeworkSubmitted, result.Message)
+		}
+		return fmt.Errorf("提交答案失败: code=%d %s", result.Code, result.Message)
+	}
 }
 
 // ExperimentReportPageResponse 对应最外层响应结构
@@ -626,8 +702,10 @@ type ExperimentReport struct {
 }
 
 // GetExperimentInfo 获取课程实验信息
-func (c *CourseService) GetExperimentInfo(
+func GetExperimentInfo(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	teachClassID string,
 	userID string,
@@ -641,7 +719,7 @@ func (c *CourseService) GetExperimentInfo(
 	if userID == "" {
 		return ExperimentReportPageResponse{}, ErrUserIDEmpty
 	}
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "teach_classes", teachClassID, "experiments")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "course", "teach_classes", teachClassID, "experiments")
 	if err != nil {
 		return ExperimentReportPageResponse{}, err
 	}
@@ -662,7 +740,7 @@ func (c *CourseService) GetExperimentInfo(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return ExperimentReportPageResponse{}, err
 	}
@@ -738,8 +816,10 @@ type CourseCatalogInfo struct {
 }
 
 // GetCourseMaterialsInfo 获取课程材料信息
-func (c *CourseService) GetCourseFileInfo(
+func GetCourseFileInfo(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	courseID string,
 ) (CourseFileListResponse, error) {
@@ -750,7 +830,7 @@ func (c *CourseService) GetCourseFileInfo(
 		return CourseFileListResponse{}, ErrCourseIDEmpty
 	}
 
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "course_materials", "students")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "course", "course_materials", "students")
 	if err != nil {
 		return CourseFileListResponse{}, err
 	}
@@ -771,7 +851,7 @@ func (c *CourseService) GetCourseFileInfo(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return CourseFileListResponse{}, err
 	}
@@ -795,8 +875,10 @@ func (c *CourseService) GetCourseFileInfo(
 }
 
 // 获取当前TID的所有实验报告数据，reportFileId较为重要
-func (c *CourseService) GetAllExperimentInfo(
+func GetAllExperimentInfo(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	teachClassID string,
 ) (ExperimentReportPageResponse, error) {
@@ -807,7 +889,7 @@ func (c *CourseService) GetAllExperimentInfo(
 		return ExperimentReportPageResponse{}, ErrTeachClassIDEmpty
 	}
 
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "teach_classes", teachClassID, "experiments")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "course", "teach_classes", teachClassID, "experiments")
 	if err != nil {
 		return ExperimentReportPageResponse{}, err
 	}
@@ -828,7 +910,7 @@ func (c *CourseService) GetAllExperimentInfo(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return ExperimentReportPageResponse{}, err
 	}
@@ -881,8 +963,10 @@ type HomeworkQuestionItem struct {
 }
 
 // GetHomeworkQuestions 按 homeworkId 获取题目 ID 列表（不含题干和选项）
-func (c *CourseService) GetHomeworkQuestions(
+func GetHomeworkQuestions(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	homeworkID string,
 ) (HomeworkQuestionListResponse, error) {
@@ -893,7 +977,7 @@ func (c *CourseService) GetHomeworkQuestions(
 		return HomeworkQuestionListResponse{}, ErrHomeworkIDEmpty
 	}
 
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "course", "homeworkQuestions", "student")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "course", "homeworkQuestions", "student")
 	if err != nil {
 		return HomeworkQuestionListResponse{}, err
 	}
@@ -914,7 +998,7 @@ func (c *CourseService) GetHomeworkQuestions(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return HomeworkQuestionListResponse{}, err
 	}
@@ -1070,8 +1154,10 @@ type ShortAnswerQuestion struct {
 }
 
 // GetQuestionDetail 按 questionId 读题，qsnType 决定返回哪种题型结构体
-func (c *CourseService) GetQuestionDetail(
+func GetQuestionDetail(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	qsnType int,
 	questionID string,
@@ -1084,7 +1170,7 @@ func (c *CourseService) GetQuestionDetail(
 	}
 
 	reqUrl, err := url.JoinPath(
-		c.basicUrl,
+		basicUrl,
 		"api", "course", "homeworkQuestions", questionID, "student", "detail",
 	)
 	if err != nil {
@@ -1106,7 +1192,7 @@ func (c *CourseService) GetQuestionDetail(
 	req.Header.Set("Cookie", "SESSION="+token)
 	req.Header.Set("User-Agent", "okhttp/4.12.0")
 
-	resp, err := c.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1183,8 +1269,10 @@ type ExperimentReportResponse struct {
 // DownloadExperimentReport 下载实验报告文件并写入 path，返回写入字节数
 //
 // 注意：path 必须是完整的文件路径，包括文件名和扩展名，例如 "/path/to/report.pdf"
-func (c *CourseService) DownloadExperimentReport(
+func DownloadExperimentReport(
 	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
 	token string,
 	fileID string,
 	path string,
@@ -1196,7 +1284,7 @@ func (c *CourseService) DownloadExperimentReport(
 		return 0, ErrFileIDEmpty
 	}
 
-	reqUrl, err := url.JoinPath(c.basicUrl, "api", "attachment", "attachments", fileID, "download", "new")
+	reqUrl, err := url.JoinPath(basicUrl, "api", "attachment", "attachments", fileID, "download", "new")
 	if err != nil {
 		return 0, err
 	}
@@ -1208,7 +1296,7 @@ func (c *CourseService) DownloadExperimentReport(
 	req.Header.Set("accept", "application/json, text/plain, */*")
 	req.Header.Set("x-access-token", token)
 
-	jsonResp, err := c.client.Do(req)
+	jsonResp, err := client.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -1239,7 +1327,7 @@ func (c *CourseService) DownloadExperimentReport(
 		return 0, err
 	}
 
-	fileResp, err := c.client.Do(fileReq)
+	fileResp, err := client.Do(fileReq)
 	if err != nil {
 		return 0, err
 	}
