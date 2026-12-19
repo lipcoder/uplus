@@ -10,21 +10,30 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 var (
-	ErrTokenEmpty             = errors.New("token 为空")
-	ErrTokenExpired           = errors.New("token 过期")
-	ErrUserIDEmpty            = errors.New("userID 为空")
-	ErrCourseIDEmpty          = errors.New("courseID 为空")
-	ErrTeachClassIDEmpty      = errors.New("teachClassID 为空")
-	ErrHomeworkIDEmpty        = errors.New("homeworkId 为空")
-	ErrHomeworkPublishIDEmpty = errors.New("homeworkPublishId 为空")
-	ErrQuestionIDEmpty        = errors.New("questionId 为空")
-	ErrUnsupportedQsnType     = errors.New("不被支持的问题类型")
-	ErrFileIDEmpty            = errors.New("fileID 为空")
-	ErrHomeworkSubmitted      = errors.New("作业已提交")
+	ErrTokenEmpty                    = errors.New("token 为空")
+	ErrTokenExpired                  = errors.New("token 过期")
+	ErrUserIDEmpty                   = errors.New("userID 为空")
+	ErrCourseIDEmpty                 = errors.New("courseID 为空")
+	ErrTeachClassIDEmpty             = errors.New("teachClassID 为空")
+	ErrHomeworkIDEmpty               = errors.New("homeworkId 为空")
+	ErrHomeworkPublishIDEmpty        = errors.New("homeworkPublishId 为空")
+	ErrQuestionIDEmpty               = errors.New("questionId 为空")
+	ErrUnsupportedQsnType            = errors.New("不被支持的问题类型")
+	ErrFileIDEmpty                   = errors.New("fileID 为空")
+	ErrHomeworkSubmitted             = errors.New("作业已提交")
+	ErrTestcaseIDEmpty               = errors.New("testcaseId 为空")
+	ErrObjectKeyEmpty                = errors.New("objectKey 为空")
+	ErrExperimentReportName          = errors.New("实验报告文件名为空")
+	ErrExperimentReportSubmitted     = errors.New("实验报告已提交")
+	ErrExperimentReportTooLarge      = errors.New("实验报告文件不能超过20MB")
+	ErrExperimentReportFileType      = errors.New("实验报告仅支持 docx 或 pdf 文件")
+	ErrExperimentReportConvertFailed = errors.New("实验报告格式转换失败")
 )
 
 // LoginResponse 对应最外层响应结构
@@ -1478,4 +1487,453 @@ func GetClassmateList(
 			return classmateListResponse, nil
 		}
 	}
+}
+
+const maxExperimentReportFileSize = 20 * 1024 * 1024
+
+// experimentReportConvertInterval 是查询实验报告格式转换状态的间隔，测试时可调整。
+var experimentReportConvertInterval = time.Second
+
+// ExperimentReportUploadInfo 对应实验报告上传地址接口 data 中的信息
+type ExperimentReportUploadInfo struct {
+	SignedURL                  string            `json:"signedUrl"`
+	ActualSignedRequestHeaders map[string]string `json:"actualSignedRequestHeaders"`
+	FileURL                    string            `json:"fileUrl"`
+	ObjectKey                  string            `json:"objectKey"`
+	SysName                    string            `json:"sysName"`
+}
+
+// ExperimentReportUploadResponse 对应实验报告上传地址接口的最外层响应结构
+type ExperimentReportUploadResponse struct {
+	Code    int                        `json:"code"`
+	Data    ExperimentReportUploadInfo `json:"data"`
+	Success bool                       `json:"success"`
+	Tracer  string                     `json:"tracer"`
+	Message string                     `json:"message"`
+	Status  int                        `json:"status"`
+}
+
+// ExperimentReportUpload 是上传实验报告后得到的、保存报告信息所需的数据
+type ExperimentReportUpload struct {
+	ObjectKey      string
+	OriginFileName string
+	Name           string
+	FileSize       int64
+}
+
+// ExperimentReportSaveResponse 对应保存实验报告信息接口的响应
+type ExperimentReportSaveResponse struct {
+	Code    int    `json:"code"`
+	Success bool   `json:"success"`
+	Tracer  string `json:"tracer"`
+	Message string `json:"message"`
+	Status  int    `json:"status"`
+}
+
+// ExperimentReportSubmitResponse 对应提交实验报告接口的响应
+type ExperimentReportSubmitResponse struct {
+	Code    int    `json:"code"`
+	Success bool   `json:"success"`
+	Tracer  string `json:"tracer"`
+	Message string `json:"message"`
+	Status  int    `json:"status"`
+}
+
+// ExperimentReportConvertStatusResponse 对应查询实验报告格式转换状态接口的响应
+type ExperimentReportConvertStatusResponse struct {
+	Code    int    `json:"code"`
+	Data    string `json:"data"`
+	Success bool   `json:"success"`
+	Tracer  string `json:"tracer"`
+	Message string `json:"message"`
+	Status  int    `json:"status"`
+}
+
+// UploadExperimentReport 上传实验报告文件，返回保存报告信息所需的字段。
+// 仅支持 docx、pdf 文件，文件大小不能超过 20MB。
+func UploadExperimentReport(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	courseID string,
+	filePath string,
+) (ExperimentReportUpload, error) {
+	if token == "" {
+		return ExperimentReportUpload{}, ErrTokenEmpty
+	}
+	if courseID == "" {
+		return ExperimentReportUpload{}, ErrCourseIDEmpty
+	}
+	if filePath == "" {
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件路径为空")
+	}
+
+	ext := strings.ToLower(filepath.Ext(filePath))
+	if ext != ".docx" && ext != ".pdf" {
+		return ExperimentReportUpload{}, ErrExperimentReportFileType
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return ExperimentReportUpload{}, err
+	}
+	if len(data) == 0 {
+		return ExperimentReportUpload{}, ErrExperimentFileEmpty
+	}
+	if len(data) > maxExperimentReportFileSize {
+		return ExperimentReportUpload{}, ErrExperimentReportTooLarge
+	}
+
+	reqURL, err := url.JoinPath(basicUrl, "api", "attachment", "obsHw", "obsUploadFile")
+	if err != nil {
+		return ExperimentReportUpload{}, err
+	}
+	query := url.Values{}
+	query.Set("fileName", filepath.Base(filePath))
+	query.Set("renterType", "attachment")
+	query.Set("renterId", courseID)
+	reqURL += "?" + query.Encode()
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqURL,
+		nil,
+	)
+	if err != nil {
+		return ExperimentReportUpload{}, err
+	}
+
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return ExperimentReportUpload{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return ExperimentReportUpload{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return ExperimentReportUpload{}, err
+	}
+
+	var uploadResponse ExperimentReportUploadResponse
+	if err = json.Unmarshal(body, &uploadResponse); err != nil {
+		return ExperimentReportUpload{}, err
+	}
+	if uploadResponse.Code != 2000000 && (!uploadResponse.Success || uploadResponse.Status != http.StatusOK) {
+		return ExperimentReportUpload{}, fmt.Errorf("获取实验报告上传地址失败: %s", uploadResponse.Message)
+	}
+	if uploadResponse.Data.SignedURL == "" {
+		return ExperimentReportUpload{}, fmt.Errorf("获取实验报告上传地址失败: signedUrl 为空")
+	}
+
+	uploadReq, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPut,
+		uploadResponse.Data.SignedURL,
+		bytes.NewReader(data),
+	)
+	if err != nil {
+		return ExperimentReportUpload{}, err
+	}
+	for key, value := range uploadResponse.Data.ActualSignedRequestHeaders {
+		uploadReq.Header.Set(key, value)
+	}
+
+	uploadResp, err := client.Do(uploadReq)
+	if err != nil {
+		return ExperimentReportUpload{}, err
+	}
+	defer uploadResp.Body.Close()
+
+	if uploadResp.StatusCode < http.StatusOK || uploadResp.StatusCode >= http.StatusMultipleChoices {
+		uploadBody, _ := io.ReadAll(uploadResp.Body)
+		return ExperimentReportUpload{}, fmt.Errorf("上传实验报告失败: status=%d %s", uploadResp.StatusCode, strings.TrimSpace(string(uploadBody)))
+	}
+
+	return ExperimentReportUpload{
+		ObjectKey:      uploadResponse.Data.ObjectKey,
+		OriginFileName: filepath.Base(filePath),
+		Name:           uploadResponse.Data.SysName,
+		FileSize:       int64(len(data)),
+	}, nil
+}
+
+// SaveExperimentReport 保存上传后的实验报告信息
+func SaveExperimentReport(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	testcaseID string,
+	upload ExperimentReportUpload,
+) error {
+	if token == "" {
+		return ErrTokenEmpty
+	}
+	if testcaseID == "" {
+		return ErrTestcaseIDEmpty
+	}
+	if upload.ObjectKey == "" {
+		return ErrObjectKeyEmpty
+	}
+	if upload.OriginFileName == "" {
+		return ErrExperimentReportName
+	}
+
+	requestBody, err := json.Marshal(struct {
+		ObjectKey      string `json:"objectKey"`
+		OriginFileName string `json:"originFileName"`
+		Name           string `json:"name"`
+		FileSize       int64  `json:"fileSize"`
+		TestcaseID     string `json:"testcaseId"`
+	}{
+		ObjectKey:      upload.ObjectKey,
+		OriginFileName: upload.OriginFileName,
+		Name:           upload.Name,
+		FileSize:       upload.FileSize,
+		TestcaseID:     testcaseID,
+	})
+	if err != nil {
+		return err
+	}
+
+	reqURL, err := url.JoinPath(basicUrl, "api", "course", "testcaseReports", "saveTestcaseReports")
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		reqURL,
+		bytes.NewReader(requestBody),
+	)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("content-type", "application/json;charset=UTF-8")
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	var result ExperimentReportSaveResponse
+	if err = json.Unmarshal(body, &result); err != nil {
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("保存实验报告信息失败: status=%d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		}
+		return err
+	}
+	if result.Code == 2000000 || (result.Success && result.Status == http.StatusOK) {
+		return nil
+	}
+	switch result.Code {
+	case 4010000, 4000203:
+		return fmt.Errorf("%w: %s", ErrTokenExpired, result.Message)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("保存实验报告信息失败: status=%d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return fmt.Errorf("保存实验报告信息失败: code=%d %s", result.Code, result.Message)
+}
+
+// GetExperimentReportConvertStatus 查询实验报告格式转换状态，返回 waiting、success 或 failed
+func GetExperimentReportConvertStatus(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	testcaseID string,
+) (string, error) {
+	if token == "" {
+		return "", ErrTokenEmpty
+	}
+	if testcaseID == "" {
+		return "", ErrTestcaseIDEmpty
+	}
+
+	reqURL, err := url.JoinPath(basicUrl, "api", "course", "testcaseReports", "queryConvertStatus")
+	if err != nil {
+		return "", err
+	}
+	reqURL += "?testcaseId=" + url.QueryEscape(testcaseID)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqURL,
+		nil,
+	)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+
+	var result ExperimentReportConvertStatusResponse
+	if err = json.Unmarshal(body, &result); err != nil {
+		return "", err
+	}
+	if !result.Success || result.Status != http.StatusOK {
+		return "", fmt.Errorf("查询实验报告格式转换状态失败: %s", result.Message)
+	}
+	return result.Data, nil
+}
+
+// SubmitExperimentReport 提交实验报告，对应最终提交接口。
+// 调用前需要先上传报告并保存报告信息（可参考 SubmitExperimentReportFile）。
+func SubmitExperimentReport(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	testcaseID string,
+	teachClassID string,
+) error {
+	if token == "" {
+		return ErrTokenEmpty
+	}
+	if testcaseID == "" {
+		return ErrTestcaseIDEmpty
+	}
+	if teachClassID == "" {
+		return ErrTeachClassIDEmpty
+	}
+
+	reqURL, err := url.JoinPath(basicUrl, "api", "course", "courseTestcases", testcaseID, "commitCourseTestcase")
+	if err != nil {
+		return err
+	}
+	reqURL += "?id=" + url.QueryEscape(testcaseID) + "&teachClassId=" + url.QueryEscape(teachClassID)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPut,
+		reqURL,
+		nil,
+	)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("accept", "application/json, text/plain, */*")
+	req.Header.Set("x-access-token", token)
+	req.Header.Set("Cookie", "SESSION="+token)
+	req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	var result ExperimentReportSubmitResponse
+	if err = json.Unmarshal(body, &result); err != nil {
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("提交实验报告失败: status=%d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		}
+		return err
+	}
+	if result.Code == 2000000 || (result.Success && result.Status == http.StatusOK) {
+		return nil
+	}
+	switch result.Code {
+	case 4010000, 4000203:
+		return fmt.Errorf("%w: %s", ErrTokenExpired, result.Message)
+	}
+	if strings.Contains(result.Message, "已提交") || strings.Contains(result.Message, "撤回") {
+		return fmt.Errorf("%w: %s", ErrExperimentReportSubmitted, result.Message)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("提交实验报告失败: status=%d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return fmt.Errorf("提交实验报告失败: code=%d %s", result.Code, result.Message)
+}
+
+// SubmitExperimentReportFile 按平台网页的流程完整提交一份实验报告：
+// 上传文件、保存报告信息、等待 docx 转换成功，最后调用提交接口。
+func SubmitExperimentReportFile(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	courseID string,
+	teachClassID string,
+	testcaseID string,
+	filePath string,
+) error {
+	upload, err := UploadExperimentReport(ctx, client, basicUrl, token, courseID, filePath)
+	if err != nil {
+		return err
+	}
+	if err = SaveExperimentReport(ctx, client, basicUrl, token, testcaseID, upload); err != nil {
+		return err
+	}
+
+	if strings.EqualFold(filepath.Ext(filePath), ".docx") {
+		for {
+			status, err := GetExperimentReportConvertStatus(ctx, client, basicUrl, token, testcaseID)
+			if err != nil {
+				return err
+			}
+			if status == "success" {
+				break
+			}
+			if status == "failed" {
+				return ErrExperimentReportConvertFailed
+			}
+
+			timer := time.NewTimer(experimentReportConvertInterval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+
+	return SubmitExperimentReport(ctx, client, basicUrl, token, testcaseID, teachClassID)
 }
