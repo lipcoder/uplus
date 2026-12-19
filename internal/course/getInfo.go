@@ -16,24 +16,17 @@ import (
 )
 
 var (
-	ErrTokenEmpty                    = errors.New("token 为空")
-	ErrTokenExpired                  = errors.New("token 过期")
-	ErrUserIDEmpty                   = errors.New("userID 为空")
-	ErrCourseIDEmpty                 = errors.New("courseID 为空")
-	ErrTeachClassIDEmpty             = errors.New("teachClassID 为空")
-	ErrHomeworkIDEmpty               = errors.New("homeworkId 为空")
-	ErrHomeworkPublishIDEmpty        = errors.New("homeworkPublishId 为空")
-	ErrQuestionIDEmpty               = errors.New("questionId 为空")
-	ErrUnsupportedQsnType            = errors.New("不被支持的问题类型")
-	ErrFileIDEmpty                   = errors.New("fileID 为空")
-	ErrHomeworkSubmitted             = errors.New("作业已提交")
-	ErrTestcaseIDEmpty               = errors.New("testcaseId 为空")
-	ErrObjectKeyEmpty                = errors.New("objectKey 为空")
-	ErrExperimentReportName          = errors.New("实验报告文件名为空")
-	ErrExperimentReportSubmitted     = errors.New("实验报告已提交")
-	ErrExperimentReportTooLarge      = errors.New("实验报告文件不能超过20MB")
-	ErrExperimentReportFileType      = errors.New("实验报告仅支持 docx 或 pdf 文件")
-	ErrExperimentReportConvertFailed = errors.New("实验报告格式转换失败")
+	ErrTokenEmpty             = errors.New("token 为空")
+	ErrTokenExpired           = errors.New("token 过期")
+	ErrUserIDEmpty            = errors.New("userID 为空")
+	ErrCourseIDEmpty          = errors.New("courseID 为空")
+	ErrTeachClassIDEmpty      = errors.New("teachClassID 为空")
+	ErrHomeworkIDEmpty        = errors.New("homeworkId 为空")
+	ErrHomeworkPublishIDEmpty = errors.New("homeworkPublishId 为空")
+	ErrQuestionIDEmpty        = errors.New("questionId 为空")
+	ErrUnsupportedQsnType     = errors.New("不被支持的问题类型")
+	ErrFileIDEmpty            = errors.New("fileID 为空")
+	ErrHomeworkSubmitted      = errors.New("作业已提交")
 )
 
 // LoginResponse 对应最外层响应结构
@@ -1571,7 +1564,7 @@ func UploadExperimentReport(
 
 	ext := strings.ToLower(filepath.Ext(filePath))
 	if ext != ".docx" && ext != ".pdf" {
-		return ExperimentReportUpload{}, ErrExperimentReportFileType
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告仅支持 docx 或 pdf 文件")
 	}
 
 	data, err := os.ReadFile(filePath)
@@ -1582,7 +1575,7 @@ func UploadExperimentReport(
 		return ExperimentReportUpload{}, ErrExperimentFileEmpty
 	}
 	if len(data) > maxExperimentReportFileSize {
-		return ExperimentReportUpload{}, ErrExperimentReportTooLarge
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件不能超过20MB")
 	}
 
 	reqURL, err := url.JoinPath(basicUrl, "api", "attachment", "obsHw", "obsUploadFile")
@@ -1681,13 +1674,13 @@ func SaveExperimentReport(
 		return ErrTokenEmpty
 	}
 	if testcaseID == "" {
-		return ErrTestcaseIDEmpty
+		return fmt.Errorf("testcaseId 为空")
 	}
 	if upload.ObjectKey == "" {
-		return ErrObjectKeyEmpty
+		return fmt.Errorf("objectKey 为空")
 	}
 	if upload.OriginFileName == "" {
-		return ErrExperimentReportName
+		return fmt.Errorf("实验报告文件名为空")
 	}
 
 	requestBody, err := json.Marshal(struct {
@@ -1770,7 +1763,7 @@ func GetExperimentReportConvertStatus(
 		return "", ErrTokenEmpty
 	}
 	if testcaseID == "" {
-		return "", ErrTestcaseIDEmpty
+		return "", fmt.Errorf("testcaseId 为空")
 	}
 
 	reqURL, err := url.JoinPath(basicUrl, "api", "course", "testcaseReports", "queryConvertStatus")
@@ -1832,7 +1825,7 @@ func SubmitExperimentReport(
 		return ErrTokenEmpty
 	}
 	if testcaseID == "" {
-		return ErrTestcaseIDEmpty
+		return fmt.Errorf("testcaseId 为空")
 	}
 	if teachClassID == "" {
 		return ErrTeachClassIDEmpty
@@ -1884,7 +1877,7 @@ func SubmitExperimentReport(
 		return fmt.Errorf("%w: %s", ErrTokenExpired, result.Message)
 	}
 	if strings.Contains(result.Message, "已提交") || strings.Contains(result.Message, "撤回") {
-		return fmt.Errorf("%w: %s", ErrExperimentReportSubmitted, result.Message)
+		return fmt.Errorf("实验报告已提交: %s", result.Message)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("提交实验报告失败: status=%d %s", resp.StatusCode, strings.TrimSpace(string(body)))
@@ -1922,7 +1915,7 @@ func SubmitExperimentReportFile(
 				break
 			}
 			if status == "failed" {
-				return ErrExperimentReportConvertFailed
+				return fmt.Errorf("实验报告格式转换失败")
 			}
 
 			timer := time.NewTimer(experimentReportConvertInterval)
