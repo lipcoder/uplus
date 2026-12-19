@@ -46,12 +46,23 @@ type NeedInfo struct {
 	CourseName   string
 	CourseID     string
 	TeachClassID string
+	PeopleInfo   []peopleInfo
 }
 
-// GetTIDCID 获取课程的 TeachClassID 和 CourseID
-func (s *PersonService) GetTIDCID(ctx context.Context, token string) ([]NeedInfo, error) {
+type peopleInfo struct {
+	Name string
+	UID  string
+}
+
+// GetTIDCIDUID 获取课程的 TeachClassID 和 CourseID，以及课程下的学生 UID 列表
+func (s *PersonService) GetTIDCIDUID(ctx context.Context, token string) ([]NeedInfo, error) {
 	if token == "" {
 		return nil, ErrTokenEmpty
+	}
+
+	UID, _, err := s.GetUID(ctx, token)
+	if err != nil {
+		return nil, err
 	}
 
 	response, err := GetCourseInfo(ctx, s.client, s.basicUrl, token)
@@ -72,6 +83,21 @@ func (s *PersonService) GetTIDCID(ctx context.Context, token string) ([]NeedInfo
 		if len(course.TeachClasses) > 0 {
 			info.TeachClassID = course.TeachClasses[0].ID
 		}
+		if info.TeachClassID != "" {
+			classmates, err := GetClassmateList(ctx, s.client, s.basicUrl, token, info.CourseID, info.TeachClassID)
+			if err != nil {
+				return nil, err
+			}
+			for _, classmate := range classmates.Data.Rows {
+				if classmate.User.UserID == "" || classmate.User.UserID == UID {
+					continue
+				}
+				info.PeopleInfo = append(info.PeopleInfo, peopleInfo{
+					Name: classmate.User.Name,
+					UID:  classmate.User.UserID,
+				})
+			}
+		}
 		needInfos = append(needInfos, info)
 	}
 	return needInfos, nil
@@ -88,7 +114,7 @@ func (s *PersonService) GetPersonInfo(ctx context.Context, token string) (Person
 	if err != nil {
 		return PersonInfo, err
 	}
-	needInfos, err := s.GetTIDCID(ctx, token)
+	needInfos, err := s.GetTIDCIDUID(ctx, token)
 	if err != nil {
 		return PersonInfo, err
 	}

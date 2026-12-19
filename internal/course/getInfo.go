@@ -1350,3 +1350,132 @@ func DownloadExperimentReport(
 
 	return written, nil
 }
+
+// ClassmateListResponse 对应同学列表接口的最外层响应结构
+type ClassmateListResponse struct {
+	Code    int               `json:"code"`
+	Data    ClassmateListData `json:"data"`
+	Success bool              `json:"success"`
+	Tracer  string            `json:"tracer"`
+	Message string            `json:"message"`
+	Status  int               `json:"status"`
+}
+
+// ClassmateListData 对应 data 中的分页结构
+type ClassmateListData struct {
+	Total      int             `json:"total"`
+	PageNumber int             `json:"pageNumber"`
+	Offset     int             `json:"offset"`
+	Limit      int             `json:"limit"`
+	PageSize   int             `json:"pageSize"`
+	Rows       []ClassmateItem `json:"rows"`
+}
+
+// ClassmateItem 对应 rows 中的每一条同学记录
+type ClassmateItem struct {
+	ID           string        `json:"id"`
+	Mid          string        `json:"mid"`
+	UserID       string        `json:"userid"` // 同学 uid
+	CourseID     string        `json:"courseId"`
+	TeachClassID string        `json:"teachClassId"`
+	Archived     bool          `json:"archived"`
+	Grouped      bool          `json:"grouped"`
+	Focus        bool          `json:"focus"`
+	User         ClassmateUser `json:"user"`
+}
+
+// ClassmateUser 对应 user 中的同学信息
+type ClassmateUser struct {
+	Mid           string `json:"mid"`
+	UserID        string `json:"userid"` // 同学 uid
+	Code          string `json:"code"`   // 学号
+	Name          string `json:"name"`   // 同学姓名
+	SchoolID      string `json:"schoolId"`
+	SchoolName    string `json:"schoolName"`
+	CollegeID     string `json:"collegeId"`
+	CollegeName   string `json:"collegeName"`
+	MajorID       string `json:"majorId"`
+	MajorName     string `json:"majorName"`
+	ClassradeID   string `json:"classradeId"`
+	ClassradeName string `json:"classradeName"`
+}
+
+// GetClassmateList 获取整个教学班的同学列表
+func GetClassmateList(
+	ctx context.Context,
+	client *http.Client,
+	basicUrl string,
+	token string,
+	courseID string,
+	teachClassID string,
+) (ClassmateListResponse, error) {
+	if token == "" {
+		return ClassmateListResponse{}, ErrTokenEmpty
+	}
+	if courseID == "" {
+		return ClassmateListResponse{}, ErrCourseIDEmpty
+	}
+	if teachClassID == "" {
+		return ClassmateListResponse{}, ErrTeachClassIDEmpty
+	}
+
+	reqUrl, err := url.JoinPath(basicUrl, "api", "course", "courses", courseID, "students", "v1")
+	if err != nil {
+		return ClassmateListResponse{}, err
+	}
+
+	const pageSize = 100
+	var classmateListResponse ClassmateListResponse
+	for pageNumber := 1; ; pageNumber++ {
+		pageReqUrl := fmt.Sprintf("%s?teachClassId=%s&pageNumber=%d&pageSize=%d", reqUrl, url.QueryEscape(teachClassID), pageNumber, pageSize)
+
+		req, err := http.NewRequestWithContext(
+			ctx,
+			http.MethodGet,
+			pageReqUrl,
+			nil,
+		)
+		if err != nil {
+			return ClassmateListResponse{}, err
+		}
+
+		req.Header.Set("accept", "application/json, text/plain, */*")
+		req.Header.Set("x-access-token", token)
+		req.Header.Set("Cookie", "SESSION="+token)
+		req.Header.Set("User-Agent", "okhttp/4.12.0")
+
+		resp, err := client.Do(req)
+		if err != nil {
+			return ClassmateListResponse{}, err
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return ClassmateListResponse{}, fmt.Errorf("%w: status=%d", ErrTokenExpired, resp.StatusCode)
+		}
+
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return ClassmateListResponse{}, err
+		}
+
+		var pageResponse ClassmateListResponse
+		if err = json.Unmarshal(body, &pageResponse); err != nil {
+			return ClassmateListResponse{}, err
+		}
+		if !pageResponse.Success || pageResponse.Status != http.StatusOK {
+			return ClassmateListResponse{}, fmt.Errorf("查询同学列表失败: %s", pageResponse.Message)
+		}
+
+		if pageNumber == 1 {
+			classmateListResponse = pageResponse
+		} else {
+			classmateListResponse.Data.Rows = append(classmateListResponse.Data.Rows, pageResponse.Data.Rows...)
+		}
+
+		if len(classmateListResponse.Data.Rows) >= pageResponse.Data.Total || len(pageResponse.Data.Rows) == 0 {
+			return classmateListResponse, nil
+		}
+	}
+}
