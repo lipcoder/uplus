@@ -1,17 +1,29 @@
-
-name: Release
+name: Build & Release
 
 on:
   push:
     tags:
       - "v*"
+  # 手动触发：Actions → Build & Release → Run workflow
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "手动构建时创建 Release（prerelease）的标签，例如 v1.0.0-test；留空则只上传 Actions artifacts"
+        required: false
+        default: ""
+        type: string
+      api_base_url:
+        description: "Android 调试包使用的服务端地址；留空用默认 https://uplus.lipcoder.top"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    name: Server ${{ matrix.goos }}/${{ matrix.goarch }}
     runs-on: ${{ matrix.runner }}
 
     strategy:
@@ -54,6 +66,7 @@ jobs:
       GOARCH: ${{ matrix.goarch }}
       PLATFORM: ${{ matrix.platform }}
       BINARY_EXT: ${{ matrix.ext }}
+      MANUAL_TAG: ${{ github.event.inputs.tag }}
 
     steps:
       - uses: actions/checkout@v7
@@ -63,6 +76,19 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
           architecture: ${{ matrix.goarch == 'amd64' && 'x64' || 'arm64' }}
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${MANUAL_TAG}" ]]; then
+            version="${MANUAL_TAG#v}"
+          else
+            version="manual-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
 
       - name: Build and Package
         shell: bash
@@ -77,13 +103,12 @@ jobs:
             exit 1
           fi
 
-          version="${GITHUB_REF_NAME#v}"
           binary="uplus-${PLATFORM}-${GOARCH}${BINARY_EXT}"
-          archive="uplus_${version}_${PLATFORM}_${GOARCH}.tar.gz"
+          archive="uplus_${VERSION}_${PLATFORM}_${GOARCH}.tar.gz"
 
           mkdir -p dist
 
-          go build -trimpath -o "dist/${binary}" ./cmd/run
+          go build -trimpath -o "dist/${binary}" ./cmd/server
           cp LICENSE dist/
 
           tar -czf "dist/${archive}" -C dist "${binary}" LICENSE
@@ -95,10 +120,58 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          # AGP 9.5 默认使用 Build Tools 36.0.0；API 37 的平台包名是 android-37.0
+          packages: "platform-tools platforms;android-37.0 build-tools;36.0.0"
+
+      - name: Build debug APK
+        working-directory: apps/android
+        env:
+          API_BASE_URL: ${{ github.event.inputs.api_base_url }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_HOME:-}" && -n "${ANDROID_SDK_ROOT:-}" ]]; then
+            export ANDROID_HOME="${ANDROID_SDK_ROOT}"
+            echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
+          fi
+          chmod +x ./gradlew
+          args=(":app:assembleDebug" "--no-daemon" "--stacktrace")
+          if [[ -n "${API_BASE_URL}" ]]; then
+            args+=("-Puplus.baseUrl=${API_BASE_URL}")
+          fi
+          ./gradlew "${args[@]}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: uplus-android-debug
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: build
+    needs:
+      - build
+      - android
     runs-on: ubuntu-24.04
+    # tag 推送，或手动触发且填写了 tag 时才创建 Release；只上传 artifacts 时跳过。
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')
 
     permissions:
       contents: write
@@ -106,11 +179,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      MANUAL_TAG: ${{ github.event.inputs.tag }}
 
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-*
           path: dist
           merge-multiple: true
 
@@ -124,18 +197,40 @@ jobs:
           archives=(*.tar.gz)
 
           if [[ "${#archives[@]}" -ne 5 ]]; then
-            echo "Expected 5 archives, got ${#archives[@]}" >&2
+            echo "Expected 5 server archives, got ${#archives[@]}" >&2
             exit 1
           fi
 
-          version="${GITHUB_REF_NAME#v}"
+          if [[ ! -f app-debug.apk ]]; then
+            echo "Missing Android debug APK" >&2
+            exit 1
+          fi
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="${MANUAL_TAG}"
+          fi
+
+          version="${tag#v}"
+          apk="uplus_${version}_android-debug.apk"
+          mv app-debug.apk "$apk"
+
           checksums="uplus_${version}_checksums.txt"
+          sha256sum "${archives[@]}" "$apk" > "$checksums"
 
-          sha256sum "${archives[@]}" > "$checksums"
-
-          gh release create "${GITHUB_REF_NAME}" \
-            "${archives[@]}" \
-            "$checksums" \
-            --verify-tag \
-            --generate-notes \
-            --title "${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            gh release create "$tag" \
+              "${archives[@]}" "$apk" "$checksums" \
+              --verify-tag \
+              --generate-notes \
+              --title "$tag"
+          else
+            # 手动构建：允许 tag 不存在（在当前 commit 上创建），发布为 prerelease 方便下载试用。
+            gh release create "$tag" \
+              "${archives[@]}" "$apk" "$checksums" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --generate-notes \
+              --title "UPLUS $tag (test build)"
+          fi

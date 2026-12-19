@@ -6,6 +6,7 @@ ujia-signer-by-crystal/
 /failed-responses/
 build/
 .gomodcache
+.toolchain
 
 # go
 .gocache/
@@ -20,6 +21,4 @@ build/
 .env
 .env.*
 !.env.example
-
-phone/
 

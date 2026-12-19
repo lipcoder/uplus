@@ -1,10 +1,9 @@
-package web
+package api
 
 import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/lipcoder/uplus/internal/course"
@@ -13,16 +12,7 @@ import (
 
 const maxExperimentUploadBody = course.MaxExperimentReportFileSize + (1 << 20)
 
-func accountID(w http.ResponseWriter, r *http.Request) (uint, bool) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
-	if err != nil || id == 0 {
-		fail(w, http.StatusNotFound, "账号不存在")
-		return 0, false
-	}
-	return uint(id), true
-}
-
-func (a *api) experimentError(w http.ResponseWriter, action string, err error) {
+func (a *API) experimentError(w http.ResponseWriter, action string, err error) {
 	if errors.Is(err, server.ErrNotFound) {
 		fail(w, http.StatusNotFound, "账号不存在")
 		return
@@ -31,12 +21,8 @@ func (a *api) experimentError(w http.ResponseWriter, action string, err error) {
 	fail(w, http.StatusBadRequest, err.Error())
 }
 
-func (a *api) experimentCourses(w http.ResponseWriter, r *http.Request) {
-	id, ok := accountID(w, r)
-	if !ok {
-		return
-	}
-	courses, err := a.server.ExperimentCourses(r.Context(), id)
+func (a *API) experimentCourses(w http.ResponseWriter, r *http.Request, accountID uint) {
+	courses, err := a.server.ExperimentCourses(r.Context(), accountID)
 	if err != nil {
 		a.experimentError(w, "读取实验课程", err)
 		return
@@ -44,18 +30,14 @@ func (a *api) experimentCourses(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]any{"courses": courses})
 }
 
-func (a *api) experimentClassmates(w http.ResponseWriter, r *http.Request) {
-	id, ok := accountID(w, r)
-	if !ok {
-		return
-	}
+func (a *API) experimentClassmates(w http.ResponseWriter, r *http.Request, accountID uint) {
 	courseID := strings.TrimSpace(r.URL.Query().Get("courseId"))
 	teachClassID := strings.TrimSpace(r.URL.Query().Get("teachClassId"))
 	if courseID == "" || teachClassID == "" {
 		fail(w, http.StatusBadRequest, "请先选择课程")
 		return
 	}
-	classmates, err := a.server.ExperimentClassmates(r.Context(), id, courseID, teachClassID)
+	classmates, err := a.server.ExperimentClassmates(r.Context(), accountID, courseID, teachClassID)
 	if err != nil {
 		a.experimentError(w, "读取同学列表", err)
 		return
@@ -63,17 +45,13 @@ func (a *api) experimentClassmates(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]any{"classmates": classmates})
 }
 
-func (a *api) experiments(w http.ResponseWriter, r *http.Request) {
-	id, ok := accountID(w, r)
-	if !ok {
-		return
-	}
+func (a *API) experiments(w http.ResponseWriter, r *http.Request, accountID uint) {
 	teachClassID := strings.TrimSpace(r.URL.Query().Get("teachClassId"))
 	if teachClassID == "" {
 		fail(w, http.StatusBadRequest, "请先选择课程")
 		return
 	}
-	experiments, err := a.server.Experiments(r.Context(), id, teachClassID)
+	experiments, err := a.server.Experiments(r.Context(), accountID, teachClassID)
 	if err != nil {
 		a.experimentError(w, "读取实验列表", err)
 		return
@@ -81,12 +59,9 @@ func (a *api) experiments(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]any{"experiments": experiments})
 }
 
-func (a *api) uploadExperimentReport(w http.ResponseWriter, r *http.Request) {
-	id, ok := accountID(w, r)
-	if !ok {
-		return
-	}
-
+// startExperimentReportUpload 接收实验报告并立即返回 202 + jobId，上传与平台格式转换在后台执行。
+// 这样每个 HTTP 请求都很短，不会被 Cloudflare 免费版 100 秒的回源超时（524）打断。
+func (a *API) startExperimentReportUpload(w http.ResponseWriter, r *http.Request, accountID uint) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxExperimentUploadBody)
 	if err := r.ParseMultipartForm(course.MaxExperimentReportFileSize); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -132,19 +107,25 @@ func (a *api) uploadExperimentReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.server.UploadExperimentReport(r.Context(), id, courseID, teachClassID, testcaseID, header.Filename, data); err != nil {
-		a.experimentError(w, "上传实验报告", err)
-		return
-	}
-	a.logAction(r, "上传实验报告", "id", id, "testcaseId", testcaseID, "fileName", header.Filename)
-	jsonResponse(w, http.StatusOK, map[string]string{"message": "实验报告已上传并提交"})
+	fileName := header.Filename
+	job, view := a.jobs.create(accountID)
+	a.logAction(r, "开始上传实验报告", "accountId", accountID, "jobId", job.id, "testcaseId", testcaseID, "fileName", fileName)
+	go a.runUpload(job, accountID, courseID, teachClassID, testcaseID, fileName, data)
+	jsonResponse(w, http.StatusAccepted, view)
 }
 
-func (a *api) experimentReportDownloadURL(w http.ResponseWriter, r *http.Request) {
-	id, ok := accountID(w, r)
+// experimentReportUploadJob 返回当前账号自己的上传任务状态。客户端每秒左右轮询一次即可。
+func (a *API) experimentReportUploadJob(w http.ResponseWriter, r *http.Request, accountID uint) {
+	jobID := strings.TrimSpace(r.PathValue("jobId"))
+	view, ok := a.jobs.view(jobID, accountID)
 	if !ok {
+		fail(w, http.StatusNotFound, "上传任务不存在或已过期")
 		return
 	}
+	jsonResponse(w, http.StatusOK, view)
+}
+
+func (a *API) experimentReportDownloadURL(w http.ResponseWriter, r *http.Request, accountID uint) {
 	testcaseID := strings.TrimSpace(r.URL.Query().Get("testcaseId"))
 	teachClassID := strings.TrimSpace(r.URL.Query().Get("teachClassId"))
 	userID := strings.TrimSpace(r.URL.Query().Get("userId"))
@@ -153,11 +134,11 @@ func (a *api) experimentReportDownloadURL(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	downloadURL, err := a.server.ExperimentReportDownloadURL(r.Context(), id, testcaseID, teachClassID, userID)
+	downloadURL, err := a.server.ExperimentReportDownloadURL(r.Context(), accountID, testcaseID, teachClassID, userID)
 	if err != nil {
 		a.experimentError(w, "获取实验报告下载链接", err)
 		return
 	}
-	a.logAction(r, "获取实验报告下载链接", "id", id, "testcaseId", testcaseID, "userId", userID)
+	a.logAction(r, "获取实验报告下载链接", "accountId", accountID, "testcaseId", testcaseID, "userId", userID)
 	jsonResponse(w, http.StatusOK, map[string]string{"url": downloadURL})
 }

@@ -219,6 +219,18 @@ func (s *Server) People() []PersonView {
 	return views
 }
 
+// Person 返回指定账号及其当前状态；账号不存在时 ok 为 false。
+func (s *Server) Person(id uint) (PersonView, bool) {
+	p, ok := s.store.PersonByID(id)
+	if !ok {
+		return PersonView{}, false
+	}
+	now := time.Now()
+	s.statusMu.RLock()
+	defer s.statusMu.RUnlock()
+	return s.viewLocked(p, now), true
+}
+
 // AddPerson 认证并保存账号；手机号已存在时更新密码和 token。
 func (s *Server) AddPerson(ctx context.Context, phone, password string) (PersonView, error) {
 	phone = strings.TrimSpace(phone)
