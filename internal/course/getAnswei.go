@@ -9,11 +9,19 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 )
+
+// AnswerService 只负责调用 AI 并返回解析后的答案
+type AnswerService struct {
+	client *http.Client
+}
+
+func NewAnswerService(client *http.Client) *AnswerService {
+	return &AnswerService{client: client}
+}
 
 // qsnType=1,2
 type ChoiceAnswer struct {
@@ -46,9 +54,8 @@ const (
 )
 
 var (
-	ErrAIUnanswerable    = errors.New("ai cannot answer")
-	ErrAIInvalidAnswer   = errors.New("ai answer format invalid")
-	ErrHomeworkSubmitted = errors.New("作业已提交")
+	ErrAIUnanswerable  = errors.New("ai cannot answer")
+	ErrAIInvalidAnswer = errors.New("ai answer format invalid")
 )
 
 const aiPrompt = `你是答题助手。只输出一个 JSON 对象，只能有 kind、answers、reason 三个字段，禁止任何其他文字、注释或 Markdown 代码块。
@@ -68,7 +75,7 @@ answers 必须是字符串数组：
 reason：正常作答留空字符串；cannot_answer 时必须说明缺什么信息。`
 
 // 1. 发题
-func (c *CourseService) AskAI(
+func (c *AnswerService) AskAI(
 	ctx context.Context,
 	AItoken string,
 	TitleText string,
@@ -78,7 +85,7 @@ func (c *CourseService) AskAI(
 }
 
 // askAI 在基础对话后追加 repair 消息，用于把上一轮的非法输出反馈给模型。
-func (c *CourseService) askAI(
+func (c *AnswerService) askAI(
 	ctx context.Context,
 	AItoken string,
 	TitleText string,
@@ -167,7 +174,7 @@ func (c *CourseService) askAI(
 const aiMaxAttempts = 3
 
 // askAndParse 调用 AI 并解析答案；输出不合法时把错误和上一次输出反馈给模型重试。
-func (c *CourseService) askAndParse(ctx context.Context, AItoken, titleText string, options []Option, qsnType int) (any, error) {
+func (c *AnswerService) askAndParse(ctx context.Context, AItoken, titleText string, options []Option, qsnType int) (any, error) {
 	var repair []any
 	var lastErr error
 	for attempt := 1; attempt <= aiMaxAttempts; attempt++ {
@@ -397,83 +404,6 @@ func parseJudgeAnswer(raw string) (bool, bool) {
 		return false, true
 	}
 	return false, false
-}
-
-// 3. 打包 PUT
-func (c *CourseService) PutAnswer(
-	ctx context.Context,
-	token string,
-	QuestionID string,
-	answer any,
-) error {
-	var userAnswer string
-
-	switch v := answer.(type) {
-	case ChoiceAnswer:
-		userAnswer = strings.Join(v.Letters, "")
-	case JudgeAnswer:
-		if v.Value {
-			userAnswer = "true"
-		} else {
-			userAnswer = "false"
-		}
-	case BlankAnswer:
-		userAnswer = strings.Join(v.Blanks, "@@@")
-	case TextAnswer:
-		escaped := strings.ReplaceAll(html.EscapeString(v.Text), "\n", "<br>")
-		userAnswer = "<p>" + escaped + "</p>"
-	default:
-		return fmt.Errorf("unsupported answer type %T", answer)
-	}
-
-	requestBody, err := json.Marshal(map[string]string{
-		"homeworkQuestionId": QuestionID,
-		"userAnswer":         userAnswer,
-	})
-	if err != nil {
-		return err
-	}
-
-	reqURL, err := url.JoinPath(c.basicUrl, "api", "course", "hwAnswers", "answer")
-	if err != nil {
-		return err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, reqURL, bytes.NewReader(requestBody))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("content-type", "application/json;charset=UTF-8")
-	req.Header.Set("accept", "application/json, text/plain, */*")
-	req.Header.Set("x-access-token", token)
-	req.Header.Set("Cookie", "SESSION="+token)
-	req.Header.Set("User-Agent", "okhttp/4.12.0")
-
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
-	var result struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	}
-	if err = json.Unmarshal(body, &result); err != nil {
-		return err
-	}
-	if result.Code != 2000000 {
-		if strings.Contains(result.Message, "已提交") || strings.Contains(result.Message, "撤回") {
-			return fmt.Errorf("%w: %s", ErrHomeworkSubmitted, result.Message)
-		}
-		return fmt.Errorf("put answer failed: %s", result.Message)
-	}
-	return nil
 }
 
 var (
