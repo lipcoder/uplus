@@ -1,4 +1,4 @@
-package course
+package homework
 
 import (
 	"bytes"
@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/lipcoder/uplus/internal/course"
 )
 
 // AnswerService 只负责调用 AI 并返回解析后的答案
@@ -45,7 +47,7 @@ type TextAnswer struct {
 
 // qsnType=7, attachmentType=1
 type AttachmentAnswer struct {
-	File Attachment
+	File course.Attachment
 }
 
 const (
@@ -79,7 +81,7 @@ func (c *AnswerService) AskAI(
 	ctx context.Context,
 	AItoken string,
 	TitleText string,
-	Options []Option,
+	Options []course.Option,
 ) (string, error) {
 	return c.askAI(ctx, AItoken, TitleText, Options, nil)
 }
@@ -89,7 +91,7 @@ func (c *AnswerService) askAI(
 	ctx context.Context,
 	AItoken string,
 	TitleText string,
-	Options []Option,
+	Options []course.Option,
 	repair []any,
 ) (string, error) {
 	if AItoken == "" {
@@ -98,10 +100,10 @@ func (c *AnswerService) askAI(
 
 	var b strings.Builder
 	b.WriteString("题干：\n")
-	b.WriteString(HTMLToText(TitleText))
+	b.WriteString(htmlToText(TitleText))
 	b.WriteString("\n\n选项：\n")
 	for _, option := range Options {
-		fmt.Fprintf(&b, "%s. %s\n", option.ID, HTMLToText(option.Content))
+		fmt.Fprintf(&b, "%s. %s\n", option.ID, htmlToText(option.Content))
 	}
 
 	parts := []any{
@@ -173,8 +175,8 @@ func (c *AnswerService) askAI(
 // aiMaxAttempts 是单个题目的最大作答次数（含因输出不合法而重试）。
 const aiMaxAttempts = 3
 
-// AskAndParse 调用 AI 并解析答案；输出不合法时把错误和上一次输出反馈给模型重试。
-func (c *AnswerService) AskAndParse(ctx context.Context, AItoken, titleText string, options []Option, qsnType int) (any, error) {
+// askAndParse 调用 AI 并解析答案；输出不合法时把错误和上一次输出反馈给模型重试。
+func (c *AnswerService) askAndParse(ctx context.Context, AItoken, titleText string, options []course.Option, qsnType int) (any, error) {
 	var repair []any
 	var lastErr error
 	for attempt := 1; attempt <= aiMaxAttempts; attempt++ {
@@ -200,7 +202,7 @@ func (c *AnswerService) AskAndParse(ctx context.Context, AItoken, titleText stri
 
 // ParseAIAnswer 解析 AI 输出，按 QsnType 返回对应的答案结构体。
 // 兼容代码块、多余字段、answers 为字符串等常见偏差；JSON 本身不合法时返回错误，由调用方重试。
-func ParseAIAnswer(content string, QsnType int, Options []Option) (any, error) {
+func ParseAIAnswer(content string, QsnType int, Options []course.Option) (any, error) {
 	var parsed struct {
 		Kind    string          `json:"kind"`
 		Answers json.RawMessage `json:"answers"`
@@ -412,7 +414,7 @@ var (
 )
 
 // extractImages 抽题干和选项里的图片
-func extractImages(TitleText string, Options []Option) []string {
+func extractImages(TitleText string, Options []course.Option) []string {
 	var urls []string
 	sources := []string{TitleText}
 	for _, option := range Options {
@@ -429,8 +431,8 @@ func extractImages(TitleText string, Options []Option) []string {
 	return urls
 }
 
-// HTMLToText 去标签、反转义，保留 ______ 与 __(n)__ 占位
-func HTMLToText(s string) string {
+// htmlToText 去标签、反转义，保留 ______ 与 __(n)__ 占位
+func htmlToText(s string) string {
 	s = tagPattern.ReplaceAllString(s, " ")
 	s = html.UnescapeString(s)
 	return strings.TrimSpace(strings.ReplaceAll(s, "\u00a0", " "))

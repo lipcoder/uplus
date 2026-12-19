@@ -15,7 +15,7 @@ func (c CourseHomework) label() string {
 	switch {
 	case !c.HasHomework:
 		text = "无作业"
-	case c.Pending > 0 || c.PendingSubmit > 0 || c.Expired > 0:
+	case c.Pending > 0 || c.PendingSubmit > 0 || c.Expired > 0 || c.Skipped > 0:
 		parts := make([]string, 0, 3)
 		if c.Pending > 0 {
 			parts = append(parts, fmt.Sprintf("%d 题待答", c.Pending))
@@ -25,6 +25,9 @@ func (c CourseHomework) label() string {
 		}
 		if c.Expired > 0 {
 			parts = append(parts, fmt.Sprintf("%d 份已截止", c.Expired))
+		}
+		if c.Skipped > 0 {
+			parts = append(parts, fmt.Sprintf("%d 个已跳过", c.Skipped))
 		}
 		text = strings.Join(parts, "、")
 	case c.Submitted > 0:

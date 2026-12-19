@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lipcoder/uplus/internal/course"
@@ -21,15 +21,21 @@ var (
 type HomeworkService struct {
 	client   *http.Client
 	basicUrl string
-	answer   *course.AnswerService
+	answer   *AnswerService
+	logger   *slog.Logger
 }
 
-func NewHomeworkService(client *http.Client, basicUrl string) *HomeworkService {
-	return &HomeworkService{
+func NewHomeworkService(client *http.Client, basicUrl string, logger ...*slog.Logger) *HomeworkService {
+	h := &HomeworkService{
 		client:   client,
 		basicUrl: basicUrl,
-		answer:   course.NewAnswerService(client),
+		answer:   NewAnswerService(client),
+		logger:   slog.Default(),
 	}
+	if len(logger) > 0 && logger[0] != nil {
+		h.logger = logger[0]
+	}
+	return h
 }
 
 const defaultHomeworkInterval = 30 * time.Second
@@ -48,6 +54,7 @@ type CourseState struct {
 	Pending       int
 	PendingSubmit int
 	Submitted     int
+	Skipped       int
 	Expired       int
 	Error         string
 	Warning       string
@@ -57,12 +64,6 @@ type CourseState struct {
 // channel 由调用方创建并维护，本函数只负责写入状态，不会关闭 channel；
 // token 过期等错误会直接返回并退出，由调用方更新 token 后重新启动
 func (h *HomeworkService) AutoHomework(ctx context.Context, token string, aiToken string, interval time.Duration, states chan<- HomeworkState) error {
-	return h.AutoHomeworkWithRetry(ctx, token, aiToken, interval, nil, states)
-}
-
-// AutoHomeworkWithRetry 与 AutoHomework 相同，但由调用方提供账号级的失败退避状态；
-// retry 为 nil 时使用本次循环独立的状态。
-func (h *HomeworkService) AutoHomeworkWithRetry(ctx context.Context, token string, aiToken string, interval time.Duration, retry *RetryState, states chan<- HomeworkState) error {
 	if token == "" {
 		return course.ErrTokenEmpty
 	}
@@ -77,15 +78,23 @@ func (h *HomeworkService) AutoHomeworkWithRetry(ctx context.Context, token strin
 			return false
 		}
 	}
-	if retry == nil {
-		retry = NewRetryState()
-	}
+	// 本账号本次运行中已确认无法完成的作业，后续轮询不再尝试，避免重复调用 AI。
+	skipped := make(map[string]struct{})
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := h.checkOnce(ctx, token, aiToken, retry, send); err != nil {
-			return err
+		if _, err := h.checkOnce(ctx, token, aiToken, skipped, send); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if isTokenInvalid(err) {
+				return err
+			}
+			h.logger.Error("自动作业失败", "error", err)
+			if !send(HomeworkState{Status: "自动作业失败: " + err.Error()}) {
+				return ctx.Err()
+			}
 		}
 		if err := sleepWithContext(ctx, interval); err != nil {
 			return err
@@ -95,11 +104,11 @@ func (h *HomeworkService) AutoHomeworkWithRetry(ctx context.Context, token strin
 
 // CheckHomework 执行一轮作业检查与提交并返回最终状态，不循环等待
 func (h *HomeworkService) CheckHomework(ctx context.Context, token string, aiToken string) (HomeworkState, error) {
-	return h.checkOnce(ctx, token, aiToken, NewRetryState(), func(HomeworkState) bool { return true })
+	return h.checkOnce(ctx, token, aiToken, make(map[string]struct{}), func(HomeworkState) bool { return true })
 }
 
 // checkOnce 扫描全部课程作业并处理可提交的作业
-func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken string, retry *RetryState, emit func(HomeworkState) bool) (HomeworkState, error) {
+func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken string, skipped map[string]struct{}, emit func(HomeworkState) bool) (HomeworkState, error) {
 	if !emit(HomeworkState{Status: "正在检查作业"}) {
 		return HomeworkState{}, ctx.Err()
 	}
@@ -132,7 +141,7 @@ func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken s
 		needInfos = append(needInfos, needInfo)
 	}
 
-	scan, scanErr := h.scanCourses(ctx, token, needInfos)
+	scan, scanErr := h.scanCourses(ctx, token, needInfos, skipped)
 	snapshot := HomeworkState{Courses: scan.courses}
 	if !emit(snapshot) {
 		return HomeworkState{}, ctx.Err()
@@ -146,7 +155,11 @@ func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken s
 		blockedSuffix = fmt.Sprintf("，另 %d 个已截止作业无法提交", scan.blocked)
 	}
 	if len(scan.pending) == 0 {
-		state := HomeworkState{Status: "暂无待作答作业" + blockedSuffix, Courses: scan.courses}
+		status := "暂无待作答作业" + blockedSuffix
+		if scan.skipped > 0 {
+			status += fmt.Sprintf("，另 %d 个作业已跳过", scan.skipped)
+		}
+		state := HomeworkState{Status: status, Courses: scan.courses}
 		if !emit(state) {
 			return HomeworkState{}, ctx.Err()
 		}
@@ -157,16 +170,10 @@ func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken s
 	submittedHomeworks := 0
 	skippedSubmitted := 0
 	skippedQuestions := 0
-	failed := 0
 	noAI := 0
-	cooling := 0
 	for _, item := range scan.pending {
 		if err := ctx.Err(); err != nil {
 			return HomeworkState{Courses: scan.courses}, err
-		}
-		if retry.Cooling(item.task.HomeworkPublishID) {
-			cooling++
-			continue
 		}
 		if item.unanswered > 0 && aiToken == "" {
 			noAI += item.unanswered
@@ -187,15 +194,25 @@ func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken s
 				skippedSubmitted++
 				skippedQuestions += item.unanswered
 				markCourseSubmitted(scan.courses, item)
-				retry.ClearFailure(item.task.HomeworkPublishID)
+				h.logger.Info("作业已提交，跳过", "homework", item.task.describe())
 				continue
 			}
 			if isTokenInvalid(err) {
 				return HomeworkState{Courses: scan.courses}, err
 			}
-			// 单个作业失败不影响后面的作业，下一轮扫描会重新检查未作答的题并重试交卷。
-			failed++
-			retry.RecordFailure(item.task.HomeworkPublishID)
+			reason := "作业提交失败，已跳过"
+			switch {
+			case errors.Is(err, ErrAIUnanswerable):
+				reason = "AI 无法完成作业，已跳过"
+			case errors.Is(err, ErrAIInvalidAnswer), errors.Is(err, course.ErrUnsupportedQsnType):
+				reason = "作业题目无法作答，已跳过"
+			}
+			// 无法作答或无法提交的作业不再重试，记录日志后继续处理其他作业。
+			h.logger.Error(reason, "homework", item.task.describe(), "error", err)
+			skipped[item.task.HomeworkPublishID] = struct{}{}
+			skippedQuestions += item.unanswered
+			markCourseSkipped(scan.courses, item)
+			scan.skipped++
 			continue
 		}
 		submittedQuestions += item.unanswered
@@ -203,7 +220,6 @@ func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken s
 			submittedHomeworks++
 		}
 		markCourseSubmitted(scan.courses, item)
-		retry.ClearFailure(item.task.HomeworkPublishID)
 	}
 
 	var parts []string
@@ -220,14 +236,11 @@ func (h *HomeworkService) checkOnce(ctx context.Context, token string, aiToken s
 	if noAI > 0 {
 		parts = append(parts, fmt.Sprintf("%d 题待作答，未配置 AI Token", noAI))
 	}
-	if failed > 0 {
-		parts = append(parts, fmt.Sprintf("%d 个作业提交失败", failed))
+	if scan.skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个作业已跳过", scan.skipped))
 	}
 	if skippedSubmitted > 0 {
 		parts = append(parts, fmt.Sprintf("跳过 %d 个已提交作业", skippedSubmitted))
-	}
-	if cooling > 0 {
-		parts = append(parts, fmt.Sprintf("%d 个作业等待重试", cooling))
 	}
 	text := strings.Join(parts, "，")
 	if text == "" {
@@ -258,11 +271,12 @@ type courseHomeworkScan struct {
 	pending    []pendingHomework // 需要作答/交卷的作业
 	unanswered int               // 待作答题目总数
 	blocked    int               // 已截止且未提交的作业数
+	skipped    int               // 已确认无法完成、不再尝试的作业数
 }
 
 // scanCourses 逐门课程读取作业与作答情况，返回课程快照和需要处理的作业。
 // 单门课程/单个作业出错时只标记该课程，不影响其他课程；token 失效会立即返回。
-func (h *HomeworkService) scanCourses(ctx context.Context, token string, needInfos []course.NeedInfo) (courseHomeworkScan, error) {
+func (h *HomeworkService) scanCourses(ctx context.Context, token string, needInfos []course.NeedInfo, skipped map[string]struct{}) (courseHomeworkScan, error) {
 	scan := courseHomeworkScan{courses: make([]CourseState, 0, len(needInfos))}
 	for _, needInfo := range needInfos {
 		if err := ctx.Err(); err != nil {
@@ -281,6 +295,7 @@ func (h *HomeworkService) scanCourses(ctx context.Context, token string, needInf
 			if isTokenInvalid(err) {
 				return scan, err
 			}
+			h.logger.Error("查询课程作业失败", "course", describeNeedInfo(needInfo), "error", err)
 			continue
 		}
 		summary.HasHomework = len(tasks) > 0
@@ -294,6 +309,11 @@ func (h *HomeworkService) scanCourses(ctx context.Context, token string, needInf
 				scan.blocked++
 				continue // 已截止且未提交，平台不再允许提交
 			}
+			if _, ok := skipped[task.HomeworkPublishID]; ok {
+				summary.Skipped++
+				scan.skipped++
+				continue // 已确认无法完成，后续轮询不再尝试
+			}
 			homeworkInfos, err := h.GetQuestionIDAndStatus(ctx, token, []TaskInfo{task})
 			if err != nil {
 				summary.Warning = "部分作业读取失败"
@@ -301,6 +321,7 @@ func (h *HomeworkService) scanCourses(ctx context.Context, token string, needInf
 					scan.courses = append(scan.courses, summary)
 					return scan, err
 				}
+				h.logger.Error("读取作业题目失败", "homework", task.describe(), "error", err)
 				continue
 			}
 			if len(homeworkInfos) == 0 {
@@ -323,11 +344,20 @@ func (h *HomeworkService) scanCourses(ctx context.Context, token string, needInf
 			}
 			questions, err := h.GetQuestionInfo(ctx, token, homeworkInfos)
 			if err != nil {
-				summary.Warning = "部分作业读取失败"
 				if isTokenInvalid(err) {
+					summary.Warning = "部分作业读取失败"
 					scan.courses = append(scan.courses, summary)
 					return scan, err
 				}
+				if errors.Is(err, course.ErrUnsupportedQsnType) {
+					skipped[task.HomeworkPublishID] = struct{}{}
+					summary.Skipped++
+					scan.skipped++
+					h.logger.Error("作业包含未知题型，已跳过", "homework", task.describe(), "error", err)
+					continue
+				}
+				summary.Warning = "部分作业读取失败"
+				h.logger.Error("读取题目详情失败", "homework", task.describe(), "error", err)
 				continue
 			}
 			scan.pending = append(scan.pending, pendingHomework{
@@ -362,6 +392,24 @@ func markCourseSubmitted(courses []CourseState, item pendingHomework) {
 	c.Submitted++
 }
 
+// markCourseSkipped 把一份作业从待处理状态改成已跳过。
+func markCourseSkipped(courses []CourseState, item pendingHomework) {
+	if item.courseIndex < 0 || item.courseIndex >= len(courses) {
+		return
+	}
+	c := &courses[item.courseIndex]
+	if item.unanswered > 0 {
+		if c.Pending >= item.unanswered {
+			c.Pending -= item.unanswered
+		} else {
+			c.Pending = 0
+		}
+	} else if c.PendingSubmit > 0 {
+		c.PendingSubmit--
+	}
+	c.Skipped++
+}
+
 // courseName 取课程名称；平台没有返回名称时给一个占位名，避免列表里出现空项。
 func courseName(info course.NeedInfo) string {
 	if name := strings.TrimSpace(info.CourseName); name != "" {
@@ -383,57 +431,6 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
-}
-
-type homeworkFailure struct {
-	attempts int
-	retryAt  time.Time
-}
-
-// RetryState 记录各作业连续失败的次数和下次重试时间。
-type RetryState struct {
-	mu       sync.Mutex
-	failures map[string]homeworkFailure
-}
-
-// NewRetryState 创建一个空的失败退避状态。
-func NewRetryState() *RetryState {
-	return &RetryState{failures: make(map[string]homeworkFailure)}
-}
-
-// Cooling 报告这个作业是否还在失败退避期内。
-func (r *RetryState) Cooling(publishID string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	failure, ok := r.failures[publishID]
-	return ok && time.Now().Before(failure.retryAt)
-}
-
-// RecordFailure 记录失败并设置退避：1、2、4、8、16、30 分钟。
-func (r *RetryState) RecordFailure(publishID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.failures == nil {
-		r.failures = make(map[string]homeworkFailure)
-	}
-	failure := r.failures[publishID]
-	failure.attempts++
-	delay := time.Minute
-	for i := 1; i < failure.attempts && delay < 30*time.Minute; i++ {
-		delay *= 2
-	}
-	if delay > 30*time.Minute {
-		delay = 30 * time.Minute
-	}
-	failure.retryAt = time.Now().Add(delay)
-	r.failures[publishID] = failure
-}
-
-// ClearFailure 在作业最终成功（或发现已提交）后清除退避记录。
-func (r *RetryState) ClearFailure(publishID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.failures, publishID)
 }
 
 // TaskInfo 结构体用于存储课程的作业信息，包括课程的必要信息、作业 ID、提交状态和当前能否提交的状态
@@ -583,7 +580,7 @@ type QuestionInfo struct {
 }
 
 func (q QuestionInfo) describe() string {
-	title := strings.Join(strings.Fields(course.HTMLToText(q.TitleText)), " ")
+	title := strings.Join(strings.Fields(htmlToText(q.TitleText)), " ")
 	if title == "" {
 		return q.HomeworkInfo.describe()
 	}
@@ -660,7 +657,7 @@ func (c *HomeworkService) FinishHomework(
 		if questionInfo.IsAnswer != 0 {
 			continue
 		}
-		answer, err := c.answer.AskAndParse(ctx, AItoken, questionInfo.TitleText, questionInfo.Options, questionInfo.QsnType)
+		answer, err := c.answer.askAndParse(ctx, AItoken, questionInfo.TitleText, questionInfo.Options, questionInfo.QsnType)
 		if err != nil {
 			return fmt.Errorf("%s AI 作答失败: %w", questionInfo.describe(), err)
 		}
@@ -681,16 +678,16 @@ func (c *HomeworkService) FinishHomework(
 // formatAnswer 把 AI 返回的答案结构转换成平台接口需要的字符串格式。
 func formatAnswer(answer any) (string, error) {
 	switch v := answer.(type) {
-	case course.ChoiceAnswer:
+	case ChoiceAnswer:
 		return strings.Join(v.Letters, ""), nil
-	case course.JudgeAnswer:
+	case JudgeAnswer:
 		if v.Value {
 			return "true", nil
 		}
 		return "false", nil
-	case course.BlankAnswer:
+	case BlankAnswer:
 		return strings.Join(v.Blanks, "@@@"), nil
-	case course.TextAnswer:
+	case TextAnswer:
 		escaped := strings.ReplaceAll(html.EscapeString(v.Text), "\n", "<br>")
 		return "<p>" + escaped + "</p>", nil
 	default:
