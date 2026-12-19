@@ -98,10 +98,10 @@ func (c *AnswerService) askAI(
 
 	var b strings.Builder
 	b.WriteString("题干：\n")
-	b.WriteString(htmlToText(TitleText))
+	b.WriteString(HTMLToText(TitleText))
 	b.WriteString("\n\n选项：\n")
 	for _, option := range Options {
-		fmt.Fprintf(&b, "%s. %s\n", option.ID, htmlToText(option.Content))
+		fmt.Fprintf(&b, "%s. %s\n", option.ID, HTMLToText(option.Content))
 	}
 
 	parts := []any{
@@ -173,8 +173,8 @@ func (c *AnswerService) askAI(
 // aiMaxAttempts 是单个题目的最大作答次数（含因输出不合法而重试）。
 const aiMaxAttempts = 3
 
-// askAndParse 调用 AI 并解析答案；输出不合法时把错误和上一次输出反馈给模型重试。
-func (c *AnswerService) askAndParse(ctx context.Context, AItoken, titleText string, options []Option, qsnType int) (any, error) {
+// AskAndParse 调用 AI 并解析答案；输出不合法时把错误和上一次输出反馈给模型重试。
+func (c *AnswerService) AskAndParse(ctx context.Context, AItoken, titleText string, options []Option, qsnType int) (any, error) {
 	var repair []any
 	var lastErr error
 	for attempt := 1; attempt <= aiMaxAttempts; attempt++ {
@@ -429,8 +429,8 @@ func extractImages(TitleText string, Options []Option) []string {
 	return urls
 }
 
-// htmlToText 去标签、反转义，保留 ______ 与 __(n)__ 占位
-func htmlToText(s string) string {
+// HTMLToText 去标签、反转义，保留 ______ 与 __(n)__ 占位
+func HTMLToText(s string) string {
 	s = tagPattern.ReplaceAllString(s, " ")
 	s = html.UnescapeString(s)
 	return strings.TrimSpace(strings.ReplaceAll(s, "\u00a0", " "))

@@ -1,4 +1,4 @@
-package course
+package sign
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/lipcoder/uplus/internal/course"
 )
 
 const signInPollInterval = 2 * time.Second
@@ -37,7 +39,7 @@ type SignInState struct {
 // 不会关闭 channel；token 过期等错误会直接返回并退出，由调用方更新 token 后重新启动
 func (s *SignIn) AutoSignIn(ctx context.Context, token string, seconds int, states chan<- SignInState) error {
 	if token == "" {
-		return ErrTokenEmpty
+		return course.ErrTokenEmpty
 	}
 	send := func(state SignInState) bool {
 		select {
@@ -150,7 +152,7 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string, CodeDistance string) (bool, error) {
 
 	if CourseSignInID == "" {
-		return false, ErrCourseIDEmpty
+		return false, course.ErrCourseIDEmpty
 	}
 
 	// 查询参数走 RawQuery，避免 "?" 被 url.JoinPath 转义成 "%3F" 进入路径。
@@ -205,10 +207,10 @@ func (s *SignIn) SignIn(ctx context.Context, Token string, CourseSignInID string
 // GetCourseSignInStatusAndID 获取课程的签到状态和签到 ID
 func (s *SignIn) GetCourseSignInStatusAndID(ctx context.Context, token string) (bool, string, error) {
 	if token == "" {
-		return false, "", ErrTokenEmpty
+		return false, "", course.ErrTokenEmpty
 	}
 
-	response, err := GetCourseInfo(ctx, s.client, s.basicUrl, token)
+	response, err := course.GetCourseInfo(ctx, s.client, s.basicUrl, token)
 	if err != nil {
 		return false, "", err
 	}
@@ -228,13 +230,13 @@ func (s *SignIn) GetCourseSignInStatusAndID(ctx context.Context, token string) (
 // GetCourseSignInInfo 获取课程的签到码和签到剩余时间
 func (s *SignIn) GetCourseSignInInfo(ctx context.Context, token string, courseSignInID string) (string, int, error) {
 	if token == "" {
-		return "", 0, ErrTokenEmpty
+		return "", 0, course.ErrTokenEmpty
 	}
 	if courseSignInID == "" {
-		return "", 0, ErrCourseIDEmpty
+		return "", 0, course.ErrCourseIDEmpty
 	}
 
-	response, err := GetCourseSignInResponse(ctx, s.client, s.basicUrl, token, courseSignInID)
+	response, err := course.GetCourseSignInResponse(ctx, s.client, s.basicUrl, token, courseSignInID)
 	if err != nil {
 		return "", 0, err
 	}
