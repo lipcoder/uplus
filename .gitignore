@@ -1,25 +1,15 @@
-/data
-ujia-signer-by-crystal/
+# 数据
+data/
+
+# macos
 .DS_Store
-*.db
-/logx
-/failed-responses/
+
+# 构建的二进制
 build/
+
+# 缓存文件
 .gomodcache
-
-# go
 .gocache/
-
-# goland
-.idea/
 
 # test
 *_test.go
-
-# Local endpoint configuration
-.env
-.env.*
-!.env.example
-
-phone/
-
