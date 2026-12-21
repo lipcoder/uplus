@@ -13,3 +13,6 @@ build/
 
 # test
 *_test.go
+
+# test phone
+phone/
