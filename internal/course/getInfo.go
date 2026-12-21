@@ -1573,7 +1573,7 @@ func UploadExperimentReport(
 		return ExperimentReportUpload{}, err
 	}
 	if len(data) == 0 {
-		return ExperimentReportUpload{}, ErrExperimentFileEmpty
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件为空")
 	}
 	if len(data) > MaxExperimentReportFileSize {
 		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件不能超过20MB")
@@ -1609,7 +1609,7 @@ func UploadExperimentReportData(
 		return ExperimentReportUpload{}, fmt.Errorf("实验报告仅支持 docx 或 pdf 文件")
 	}
 	if len(data) == 0 {
-		return ExperimentReportUpload{}, ErrExperimentFileEmpty
+		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件为空")
 	}
 	if len(data) > MaxExperimentReportFileSize {
 		return ExperimentReportUpload{}, fmt.Errorf("实验报告文件不能超过20MB")

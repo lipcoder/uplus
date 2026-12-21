@@ -1,4 +1,4 @@
-package course
+package experiment
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+
+	"github.com/lipcoder/uplus/internal/course"
 )
 
 var (
@@ -35,19 +37,19 @@ func DownloadPeopleExperimentFile(
 	userID string,
 ) (string, error) {
 	if token == "" {
-		return "", ErrTokenEmpty
+		return "", course.ErrTokenEmpty
 	}
 	if testcaseID == "" {
 		return "", fmt.Errorf("testcaseId 为空")
 	}
 	if teachClassID == "" {
-		return "", ErrTeachClassIDEmpty
+		return "", course.ErrTeachClassIDEmpty
 	}
 	if userID == "" {
-		return "", ErrUserIDEmpty
+		return "", course.ErrUserIDEmpty
 	}
 
-	response, err := GetExperimentInfo(ctx, client, basicUrl, token, teachClassID, userID)
+	response, err := course.GetExperimentInfo(ctx, client, basicUrl, token, teachClassID, userID)
 	if err != nil {
 		return "", err
 	}
@@ -103,7 +105,7 @@ func getAttachmentDownloadURL(
 		return "", fmt.Errorf("获取实验报告下载链接失败: status=%d", resp.StatusCode)
 	}
 
-	var result ExperimentReportResponse
+	var result course.ExperimentReportResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return "", fmt.Errorf("解析实验报告下载链接失败: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/lipcoder/uplus/internal/course"
 	"github.com/lipcoder/uplus/internal/database"
+	"github.com/lipcoder/uplus/internal/experiment"
 )
 
 // ExperimentCourse 是一个账号可进入的课程/教学班组合。
@@ -212,7 +213,7 @@ func (s *Server) ExperimentReportDownloadURL(
 	var downloadURL string
 	err := s.withPersonToken(ctx, id, func(_ database.Person, token string) error {
 		var err error
-		downloadURL, err = course.DownloadPeopleExperimentFile(ctx, s.client, s.cfg.CourseBaseURL, token, testcaseID, teachClassID, userID)
+		downloadURL, err = experiment.DownloadPeopleExperimentFile(ctx, s.client, s.cfg.CourseBaseURL, token, testcaseID, teachClassID, userID)
 		return err
 	})
 	return downloadURL, err
