@@ -2,22 +2,21 @@ package web
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lipcoder/uplus/frontend"
 	"github.com/lipcoder/uplus/server"
 )
-
-//go:embed index.html
-var indexHTML string
 
 // PersonView 是返回给前端的账号视图，手机号在这里脱敏。
 type PersonView struct {
@@ -79,11 +78,8 @@ func Run(ctx context.Context, srv *server.Server, logger *slog.Logger, addr stri
 
 func (a *api) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = io.WriteString(w, indexHTML)
-	})
+	mux.HandleFunc("GET /{$}", a.index)
+	mux.HandleFunc("GET /src/", a.asset)
 	mux.HandleFunc("GET /api/accounts", a.list)
 	mux.HandleFunc("POST /api/accounts", a.add)
 	mux.HandleFunc("POST /api/accounts/captcha", a.sendCaptcha)
@@ -95,6 +91,65 @@ func (a *api) handler() http.Handler {
 	mux.HandleFunc("POST /api/accounts/{id}/experiment-reports", a.uploadExperimentReport)
 	mux.HandleFunc("GET /api/accounts/{id}/experiment-reports/download-url", a.experimentReportDownloadURL)
 	return http.NewCrossOriginProtection().Handler(mux)
+}
+
+// index 返回独立前端的 HTML 入口。页面本身不内联样式和脚本。
+func (a *api) index(w http.ResponseWriter, r *http.Request) {
+	page, err := fs.ReadFile(frontend.Files(), "index.html")
+	if err != nil {
+		http.Error(w, "页面资源不可用", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(page)
+}
+
+// asset 提供前端 src/ 下的 CSS、ES 模块和图片等静态资源。
+// 仅允许已知的静态扩展名，避免把目录或内部文件暴露出去。
+func (a *api) asset(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if !fs.ValidPath(name) {
+		http.NotFound(w, r)
+		return
+	}
+	contentType, ok := staticContentType(name)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(frontend.Files(), name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(data)
+}
+
+func staticContentType(name string) (string, bool) {
+	switch path.Ext(name) {
+	case ".css":
+		return "text/css; charset=utf-8", true
+	case ".js":
+		return "text/javascript; charset=utf-8", true
+	case ".svg":
+		return "image/svg+xml", true
+	case ".png":
+		return "image/png", true
+	case ".jpg", ".jpeg":
+		return "image/jpeg", true
+	case ".webp":
+		return "image/webp", true
+	case ".ico":
+		return "image/x-icon", true
+	case ".woff2":
+		return "font/woff2", true
+	default:
+		return "", false
+	}
 }
 
 func jsonResponse(w http.ResponseWriter, status int, value any) {
